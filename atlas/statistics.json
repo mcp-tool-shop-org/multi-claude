@@ -190,17 +190,17 @@
     "files": [
       {
         "commits": 11,
-        "lines": 282,
+        "lines": 280,
         "path": ".github/workflows/ci.yml"
       },
       {
         "commits": 1,
-        "lines": 8,
-        "path": ".github/workflows/pages.yml"
+        "lines": 315,
+        "path": "apps/control-plane-monitor/package-lock.json"
       },
       {
-        "commits": 6,
-        "lines": 260,
+        "commits": 7,
+        "lines": 267,
         "path": "atlas/README.md"
       },
       {
@@ -209,18 +209,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 6,
-        "lines": 860,
+        "commits": 7,
+        "lines": 882,
         "path": "atlas/page.json"
       },
       {
-        "commits": 6,
-        "lines": 1840,
+        "commits": 7,
+        "lines": 1874,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 6,
-        "lines": 19190,
+        "commits": 7,
+        "lines": 19198,
         "path": "atlas/structure.json"
       },
       {
@@ -229,8 +229,8 @@
         "path": "codecov.yml"
       },
       {
-        "commits": 2,
-        "lines": 28,
+        "commits": 3,
+        "lines": 982,
         "path": "package-lock.json"
       },
       {
@@ -239,8 +239,8 @@
         "path": "site/astro.config.mjs"
       },
       {
-        "commits": 3,
-        "lines": 4786,
+        "commits": 4,
+        "lines": 7077,
         "path": "site/package-lock.json"
       },
       {
@@ -254,9 +254,17 @@
     "level": "low",
     "reason": "fewer than 30 qualifying commits in the window, and fewer than 25 source files reach 10 revisions"
   },
-  "generatedAt": "2026-11-11T22:25:52.996Z",
+  "generatedAt": "2026-12-05T18:47:49.893Z",
   "generatedFrom": {
-    "commit": "4c5b11e9ef10b3db706c54cd1b96a4cbe74d522e"
+    "commit": "4a92b8d5b426fa20339bb6eb4b41020969035604"
+  },
+  "packageImports": {
+    "filesWithLeftOutImports": 0,
+    "importSitesNotPackageNames": 0,
+    "importSitesPackageInternal": 0,
+    "importSitesResolvedInRepository": 0,
+    "namesLeftOut": {},
+    "namesLeftOutOmitted": 0
   },
   "pairs": [],
   "parameters": {
@@ -269,16 +277,16 @@
     "floor": "fallen",
     "floorHeld": false,
     "floorTrigger": "both",
-    "headDate": "2026-10-01T13:43:18-07:00",
+    "headDate": "2026-12-05T13:25:50-05:00",
     "inScopeFiles": 481,
     "pinnedStart": null,
     "priorFloor": "fallen",
-    "qualifyingCommits": 9,
+    "qualifyingCommits": 11,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 3,
-    "since": "2026-04-04T20:43:18.000Z",
+    "since": "2026-06-08T18:25:50.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

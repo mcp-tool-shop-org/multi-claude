@@ -35,21 +35,23 @@
   "changes": {
     "fileCounts": {
       "added": 0,
-      "changed": 2,
+      "assigned": 0,
+      "changed": 4,
       "moved": 0,
-      "parts": 2,
-      "removed": 0
+      "parts": 4,
+      "removed": 0,
+      "unassigned": 0
     },
     "items": [
       {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-10-01; 2 files changed content.",
+        "sentence": "Nothing structural changed since 2026-11-11; 4 files changed content.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "5f00fa1b34c9c114b317d638eaedd0cc3d5ca207",
-      "generatedAt": "2026-10-01T02:13:22.978Z"
+      "commit": "4c5b11e9ef10b3db706c54cd1b96a4cbe74d522e",
+      "generatedAt": "2026-11-11T22:25:52.996Z"
     },
     "unchanged": true
   },
@@ -58,7 +60,7 @@
     "Window: 180 days; a pair counts from 3 shared commits, since the window holds fewer than 30 qualifying commits."
   ],
   "changesTogetherWithTests": 0,
-  "commit": "4c5b11e9ef10b3db706c54cd1b96a4cbe74d522e",
+  "commit": "4a92b8d5b426fa20339bb6eb4b41020969035604",
   "defaultBranch": "main",
   "derived": "11 parts, mostly TypeScript (328 files), CSS (3), JavaScript (3), Astro (1) and HTML (1). Work enters through 3 doors; the busiest is CI, which reaches 3 parts. It deploys a site to GitHub Pages. People run multi-claude.",
   "doors": [
@@ -225,7 +227,7 @@
       "to": "src"
     }
   ],
-  "engine": "1.26.0",
+  "engine": "1.28.0",
   "generated": [
     {
       "fromRoot": true,
@@ -235,7 +237,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-11-11T22:25:52.996Z",
+  "generatedAt": "2026-12-05T18:47:49.893Z",
   "limits": [
     "3 writes and 5 reads use paths built at run time and are not named here.",
     "3 writes go to places this repository does not track, so they are not listed as generated.",

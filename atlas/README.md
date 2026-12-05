@@ -1,14 +1,14 @@
 # multi-claude: how it works
 
-Mapped at 2026-11-11 from commit 4c5b11e by Atlas 1.26.0.
+Mapped at 2026-12-05 from commit 4a92b8d by Atlas 1.28.0.
 
 ## What this is
 
 11 parts, mostly TypeScript (328 files), CSS (3), JavaScript (3), Astro (1) and HTML (1). Work enters through 3 doors; the busiest is CI, which reaches 3 parts. It deploys a site to GitHub Pages. People run multi-claude.
 
-## What changed since 2026-10-01 (5f00fa1)
+## What changed since 2026-11-11 (4c5b11e)
 
-Nothing structural changed since 2026-10-01; 2 files changed content.
+Nothing structural changed since 2026-11-11; 4 files changed content.
 
 ## What comes in
 
