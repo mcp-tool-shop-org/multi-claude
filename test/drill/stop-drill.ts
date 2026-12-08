@@ -13,7 +13,7 @@
 
 import { launchWorkerSession } from '../../src/runtime/sdk-runtime.js';
 import { registerSession, stopSession, getSession } from '../../src/runtime/session-registry.js';
-import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DRILL_RUN_ID = 'drill-stop-proof';

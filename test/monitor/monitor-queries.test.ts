@@ -6,7 +6,7 @@
  * law stores into UI-ready shapes.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { openDb, migrateDb } from '../../src/db/connection.js';
 import { migrateHandoffSchema } from '../../src/handoff/store/handoff-sql.js';
 import { HandoffStore } from '../../src/handoff/store/handoff-store.js';

@@ -14,6 +14,9 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+const SHA256_HEX = /^[a-f0-9]{64}$/i;
+const SAFE_EXT = /^(\.[a-zA-Z0-9_-]+)?$/;
+
 export class ArtifactCAS {
   constructor(private readonly casRoot: string) {
     mkdirSync(join(casRoot, 'sha256'), { recursive: true });
@@ -30,6 +33,12 @@ export class ArtifactCAS {
    * Derive the storage path for a given hash + extension.
    */
   storagePath(contentHash: string, ext: string = ''): string {
+    if (!SHA256_HEX.test(contentHash)) {
+      throw new Error(`Invalid content hash: ${contentHash}`);
+    }
+    if (!SAFE_EXT.test(ext)) {
+      throw new Error(`Invalid artifact extension: ${ext}`);
+    }
     const prefix1 = contentHash.slice(0, 2);
     const prefix2 = contentHash.slice(2, 4);
     const filename = ext ? `${contentHash}${ext}` : contentHash;
@@ -54,9 +63,10 @@ export class ArtifactCAS {
   }
 
   /**
-   * Retrieve content by hash. Returns null if not found.
+   * Retrieve content by hash. Returns null if not found or invalid.
    */
   retrieve(contentHash: string, ext: string = ''): Buffer | null {
+    if (!SHA256_HEX.test(contentHash) || !SAFE_EXT.test(ext)) return null;
     const path = this.storagePath(contentHash, ext);
     if (!existsSync(path)) return null;
     return readFileSync(path);
@@ -66,6 +76,7 @@ export class ArtifactCAS {
    * Check if content exists by hash.
    */
   exists(contentHash: string, ext: string = ''): boolean {
+    if (!SHA256_HEX.test(contentHash) || !SAFE_EXT.test(ext)) return false;
     return existsSync(this.storagePath(contentHash, ext));
   }
 }

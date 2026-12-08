@@ -34,9 +34,9 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 0,
+      "added": 5,
       "assigned": 0,
-      "changed": 4,
+      "changed": 45,
       "moved": 0,
       "parts": 4,
       "removed": 0,
@@ -44,33 +44,58 @@
     },
     "items": [
       {
+        "kind": "door",
+        "sentence": "CI now also runs test/fuzz/.",
+        "subjects": [
+          ".github/workflows/ci.yml",
+          "test/fuzz/"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "CI now also checks test/.",
+        "subjects": [
+          ".github/workflows/ci.yml",
+          "test/"
+        ]
+      },
+      {
+        "kind": "door",
+        "sentence": "OpenSSF Scorecard (.github/workflows/scorecard.yml) is a new door. It starts on a `branch_protection_rule` event; on a schedule (`41 22 * * 5`), Friday at 22:41 UTC; or by hand. It runs no file this map can see.",
+        "subjects": [
+          ".github/workflows/scorecard.yml"
+        ]
+      },
+      {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-11-11; 4 files changed content.",
+        "sentence": "5 files added and 45 changed content, across 4 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "4c5b11e9ef10b3db706c54cd1b96a4cbe74d522e",
-      "generatedAt": "2026-11-11T22:25:52.996Z"
+      "commit": "4a92b8d5b426fa20339bb6eb4b41020969035604",
+      "generatedAt": "2026-12-05T18:47:49.893Z"
     },
-    "unchanged": true
+    "unchanged": false
   },
   "changesTogether": [],
   "changesTogetherNote": [
     "Window: 180 days; a pair counts from 3 shared commits, since the window holds fewer than 30 qualifying commits."
   ],
   "changesTogetherWithTests": 0,
-  "commit": "4a92b8d5b426fa20339bb6eb4b41020969035604",
+  "commit": "88b5a72cd05e5b5f8cfc994c9afb0e652460250e",
   "defaultBranch": "main",
-  "derived": "11 parts, mostly TypeScript (328 files), CSS (3), JavaScript (3), Astro (1) and HTML (1). Work enters through 3 doors; the busiest is CI, which reaches 3 parts. It deploys a site to GitHub Pages. People run multi-claude.",
+  "derived": "11 parts, mostly TypeScript (329 files), JavaScript (4), CSS (3), Astro (1) and HTML (1). Work enters through 4 doors; the busiest is CI, which reaches 3 parts. It deploys a site to GitHub Pages. People run multi-claude.",
   "doors": [
     {
       "builds": [
         "bin/",
         "src/"
       ],
-      "checks": [],
-      "checksCount": 0,
+      "checks": [
+        "test/"
+      ],
+      "checksCount": 1,
       "checksMore": 0,
       "file": ".github/workflows/ci.yml",
       "id": ".github/workflows/ci.yml",
@@ -91,7 +116,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 71
+          "files": 73
         }
       ],
       "runs": [
@@ -101,6 +126,7 @@
         "test/db.test.ts",
         "test/e2e.test.ts",
         "test/fitness/",
+        "test/fuzz/",
         "test/handoff/adapter.test.ts",
         "test/handoff/approval.test.ts",
         "test/handoff/bridge.test.ts",
@@ -138,8 +164,8 @@
         "test/types/",
         "test/verify.test.ts"
       ],
-      "runsCount": 42,
-      "runsMore": 53,
+      "runsCount": 43,
+      "runsMore": 54,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -178,6 +204,29 @@
       "stages": [],
       "triggers": [
         "on a push to main touching 2 paths",
+        "or by hand"
+      ]
+    },
+    {
+      "checks": [],
+      "checksCount": 0,
+      "checksMore": 0,
+      "file": ".github/workflows/scorecard.yml",
+      "id": ".github/workflows/scorecard.yml",
+      "landings": [],
+      "name": "OpenSSF Scorecard",
+      "pushes": false,
+      "reach": [],
+      "runs": [],
+      "runsCount": 0,
+      "runsMore": 0,
+      "sends": [
+        "uploads a SARIF report to code scanning"
+      ],
+      "stages": [],
+      "triggers": [
+        "on a `branch_protection_rule` event",
+        "on a schedule (`41 22 * * 5`), Friday at 22:41 UTC",
         "or by hand"
       ]
     },
@@ -237,11 +286,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-05T18:47:49.893Z",
+  "generatedAt": "2026-12-08T15:40:02.735Z",
   "limits": [
     "3 writes and 5 reads use paths built at run time and are not named here.",
     "3 writes go to places this repository does not track, so they are not listed as generated.",
-    "3 writes and 129 reads go to a path their caller passes, not to this repository.",
+    "3 writes and 133 reads go to a path their caller passes, not to this repository.",
     "1 command is built at run time and not followed.",
     "control-plane-monitor calls src over HTTP at 6 routes, a link no import shows: the map draws it, and no door's reach follows it.",
     "Statistics confidence is low: fewer than 30 qualifying commits in the window, and fewer than 25 source files reach 10 revisions."
@@ -271,11 +320,11 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 74,
+  "testFiles": 75,
   "testedBy": {
     "bin": 0,
     "control-plane-monitor": 0,
-    "src": 72
+    "src": 73
   },
   "testedCodeParts": 3,
   "unnamedWrites": 3,

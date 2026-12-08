@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { deriveOutcomeFromModels } from '../../src/console/run-outcome.js';
 import { renderOutcome } from '../../src/console/outcome-render.js';
-import type { RunModel, RunOverview, PacketNode, WorkerSession, GateStatus } from '../../src/console/run-model.js';
+import type { RunModel, RunOverview, PacketNode, GateStatus } from '../../src/console/run-model.js';
 import type { HookFeedResult, HookEvent } from '../../src/console/hook-feed.js';
 import type { AuditEntry } from '../../src/types/actions.js';
 import type { RunOutcome } from '../../src/types/outcome.js';

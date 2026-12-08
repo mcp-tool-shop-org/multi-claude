@@ -674,7 +674,8 @@ function computeMetrics(outcomes: OutcomeLike[]): ComparisonMetrics {
   const total = closed.length || 1;
 
   let cleanCount = 0, churnCount = 0, recoveryCount = 0, interventionCount = 0;
-  let overflowSum = 0, starvationSum = 0;
+  let overflowSum = 0;
+  const starvationSum = 0;
   const durations: number[] = [];
 
   for (const o of closed) {

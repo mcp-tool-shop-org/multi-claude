@@ -18,14 +18,11 @@ import {
 import type { ActionResult } from '../../src/commands/console-actions.js';
 import {
   computeAllActions,
-  computeActionAvailability,
 } from '../../src/console/action-availability.js';
-import type { ActionAvailability, Precondition } from '../../src/console/action-availability.js';
 import type { AuditEntry } from '../../src/console/audit-trail.js';
 import type { RunModel, RunOverview, PacketNode, GateStatus } from '../../src/console/run-model.js';
-import type { HookFeedResult, HookEvent, HookFeedSummary } from '../../src/console/hook-feed.js';
+import type { HookFeedResult, HookEvent } from '../../src/console/hook-feed.js';
 import { queryRunModelWithDb } from '../../src/console/run-model.js';
-import { MAX_RETRIES } from '../../src/hooks/policy.js';
 
 // ── Factory helpers ─────────────────────────────────────────────────
 
@@ -182,7 +179,7 @@ describe('renderActions', () => {
       overview: { status: 'running' },
       packets: [makePacket({ packetId: 'pkt_203', status: 'in_progress', attemptNumber: 1 })],
     });
-    const actions = computeAllActions(model, makeHookFeed());
+    const _actions = computeAllActions(model, makeHookFeed());
 
     // Find the retry action (should be unavailable because packet is in_progress, not failed)
     // But retry only shows for failed packets — so let's make one failed with limit reached

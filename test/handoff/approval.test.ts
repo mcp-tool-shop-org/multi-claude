@@ -17,7 +17,6 @@ import { HandoffStore } from '../../src/handoff/store/handoff-store.js';
 import { createHandoff } from '../../src/handoff/api/create-handoff.js';
 import { renderHandoff } from '../../src/handoff/api/render-handoff.js';
 import { resolveApprovalHandoff } from '../../src/handoff/api/resolve-approval-handoff.js';
-import { resolveLastValidHandoff } from '../../src/handoff/api/resolve-handoff.js';
 import { invalidatePacketVersion } from '../../src/handoff/integrity/invalidation-engine.js';
 import { bridgeExecutionPacket } from '../../src/handoff/bridge/execution-to-handoff.js';
 import type { HandoffId } from '../../src/handoff/schema/packet.js';

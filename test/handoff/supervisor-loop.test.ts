@@ -45,9 +45,7 @@ import {
 } from '../../src/handoff/supervisor/supervisor-actions.js';
 import { supervisedInspect } from '../../src/handoff/api/supervisor-api.js';
 import type { HandoffId } from '../../src/handoff/schema/packet.js';
-import type { DecisionBrief } from '../../src/handoff/decision/types.js';
 import { tempDbPath } from './helpers.js';
-import { nowISO } from '../../src/lib/ids.js';
 
 // ── Test fixture ─────────────────────────────────────────────────────
 

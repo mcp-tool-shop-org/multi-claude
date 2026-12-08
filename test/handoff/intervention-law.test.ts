@@ -616,7 +616,7 @@ describe('Intervention Law — Phase 8', () => {
       const stores = openAllStores(dbPath);
 
       // 1. All healthy
-      let inspect = healthInspect(
+      const inspect = healthInspect(
         stores.flowStore, stores.routingStore, stores.supervisorStore,
         stores.queueStore, stores.interventionStore,
       );

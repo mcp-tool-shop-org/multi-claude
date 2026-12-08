@@ -9,7 +9,6 @@ import {
   queryWorkerSessionsWithDb,
   queryGatesWithDb,
 } from '../../src/console/run-model.js';
-import type { RunModel, PacketNode, WorkerSession, GateStatus } from '../../src/console/run-model.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = join(__dirname, '..', '..', 'src', 'db', 'schema.sql');

@@ -14,7 +14,6 @@ import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { scoreRun } from '../../src/fitness/engine.js';
-import { PACKET_CLASS_BUDGETS } from '../../src/fitness/types.js';
 
 let tmpCounter = 0;
 

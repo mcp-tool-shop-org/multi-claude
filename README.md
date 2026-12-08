@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/mcp-tool-shop-org/multi-claude/actions"><img src="https://github.com/mcp-tool-shop-org/multi-claude/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/mcp-tool-shop-org/multi-claude"><img src="https://api.scorecard.dev/projects/github.com/mcp-tool-shop-org/multi-claude/badge" alt="OpenSSF Scorecard" /></a>
   <a href="https://github.com/mcp-tool-shop-org/multi-claude/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
   <a href="https://mcp-tool-shop-org.github.io/multi-claude/"><img src="https://img.shields.io/badge/docs-landing%20page-blue" alt="Landing Page" /></a>
 </p>
@@ -171,6 +172,7 @@ See [SECURITY.md](SECURITY.md) for the full security policy and vulnerability re
 ```bash
 npm test          # 1600+ tests via Vitest
 npm run typecheck # TypeScript strict mode
+npm run lint      # ESLint zero-warning check
 npm run verify    # typecheck + test + build
 ```
 

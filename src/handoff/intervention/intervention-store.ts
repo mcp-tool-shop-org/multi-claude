@@ -183,7 +183,7 @@ function mapEventRow(r: EventRow): InterventionEvent {
     fromState: r.from_state as HealthState, toState: r.to_state as HealthState,
     breachCodes: JSON.parse(r.breach_codes) as BreachCode[],
     action: r.action as InterventionAction | null,
-    reasonCode: r.reason_code as any,
+    reasonCode: r.reason_code as InterventionEvent['reasonCode'],
     reason: r.reason, actor: r.actor, createdAt: r.created_at,
   };
 }

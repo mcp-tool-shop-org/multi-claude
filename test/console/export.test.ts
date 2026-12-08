@@ -9,8 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import { deriveOutcomeFromModels } from '../../src/console/run-outcome.js';
 import { deriveHandoffFromModels } from '../../src/console/run-handoff.js';
-import { checkPromotion, computeHandoffFingerprint } from '../../src/console/promotion-check.js';
-import { checkApprovalValidity } from '../../src/console/approval-invalidation.js';
+import { checkPromotion } from '../../src/console/promotion-check.js';
 import { deriveExportModel } from '../../src/console/export-model.js';
 import { renderMarkdownHandoff, renderMarkdownApproval } from '../../src/console/export-markdown.js';
 import { renderGateVerdict, renderApprovalSnapshot, renderHandoffJson } from '../../src/console/export-json.js';

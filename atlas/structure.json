@@ -240,12 +240,20 @@
       "externals": 0,
       "files": [
         {
-          "hash": "014c3c0df2f8f53eb7b59b7dd5d3eb8f745be8424099ac1b77dcac6ff5c34f45",
+          "hash": "dc59d4678a1137fd164d60e807d829388421169723736d8c115d9cfa6e32b618",
+          "path": ".github/dependabot.yml"
+        },
+        {
+          "hash": "d61e190de8cb9e7c5b72190d17dd4e516b54268f53c8850dd88df1b89d74fa31",
           "path": ".github/workflows/ci.yml"
         },
         {
-          "hash": "93dc62c74dfddae3a1dc3291b236a3e266cc0f9963100f2967357b3f3833b310",
+          "hash": "a8953e395558ef1151cc994c0a2c279e7a0bfd4eed0f30efcefd919992e4816c",
           "path": ".github/workflows/pages.yml"
+        },
+        {
+          "hash": "1468a5969aee6b4c3fb5a53847375674b8562e0733ac7dc0aa8346737a51df99",
+          "path": ".github/workflows/scorecard.yml"
         }
       ],
       "globs": [
@@ -1452,6 +1460,10 @@
           "path": "CHANGELOG.md"
         },
         {
+          "hash": "0351afb4fb1dae19692dffa183e7a09bd30b5663b1a8dc624a92e69828fdb721",
+          "path": "CONTRIBUTING.md"
+        },
+        {
           "hash": "325eed24cb21cafba176f9c3cb17174290cbb4368a8b3380347998fe164fefeb",
           "path": "HOOK-POLICY.md"
         },
@@ -1480,7 +1492,7 @@
           "path": "README.ja.md"
         },
         {
-          "hash": "79c3bed45a0b1704dcbcc979f38ca2280c7cfe1c8ae7992423d91093b9cfd8b5",
+          "hash": "7354cc35d9eb958506fede83d64d718c3287c8989a13dd5ab50fc66dfa5b30b9",
           "path": "README.md"
         },
         {
@@ -1496,7 +1508,7 @@
           "path": "SCORECARD.md"
         },
         {
-          "hash": "b961db59128b4fc25360082b1c2ef1919a2b3b3e6bea26d52b737a28a0f8ba95",
+          "hash": "d8825995081f66bf678032e298d39c8dbfb3d5c71e0331c09e0066adb65bdaba",
           "path": "SECURITY.md"
         },
         {
@@ -1512,11 +1524,51 @@
           "path": "codecov.yml"
         },
         {
-          "hash": "60c5b8740ef4e662501bff47b61199e01266b05dc109c2092f655f47f3816b38",
+          "hash": "eed140e82a28228b373dc75fffe1da4be5aaa736b45ff0c55471cdafa8ff748d",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "default"
+                }
+              ],
+              "purl": "pkg:npm/%40eslint/js",
+              "specifier": "@eslint/js",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 2,
+              "names": [
+                {
+                  "name": "default"
+                }
+              ],
+              "purl": "pkg:npm/typescript-eslint",
+              "specifier": "typescript-eslint",
+              "typeOnly": false
+            }
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/%40eslint/js"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/typescript-eslint"
+            }
+          ],
+          "path": "eslint.config.js"
+        },
+        {
+          "hash": "8ba91ccf810914ca56500509f021e2befe71db98f7dbf66bca13cc71af568154",
           "path": "package-lock.json"
         },
         {
-          "hash": "d5793a1faeb1d9c427aaf46afca4d5aaecac9b39e4033924f4e31b7c6ec9e29c",
+          "hash": "9899d362264f5abfc36a38a992bb3b40d2cc5c75c505a0b149e92252be1fa2eb",
           "path": "package.json"
         },
         {
@@ -1862,7 +1914,7 @@
             "approveCommand",
             "runApprove"
           ],
-          "hash": "253f408ffd505dcbd735c9c7fc4140f2201a43353c44f792c266e5f0e9da5570",
+          "hash": "b80a547ffc49a121bf2f3b628e4e51d5b190775555e18c15b10208e4f5172bd8",
           "importNames": [
             {
               "form": "import",
@@ -3008,7 +3060,7 @@
             "executeAction",
             "executeActionWithDb"
           ],
-          "hash": "4adefe4755f645cde3d0e49a56e8bcc7514a7b8686e3a530daae8c925bbb89b4",
+          "hash": "11fb2eae4b531e048071b0e370c6dd9dac469f3985bc5187dbcf1cdc7be8550e",
           "importNames": [
             {
               "form": "import",
@@ -3065,7 +3117,7 @@
               "line": 294
             }
           ],
-          "hash": "2bc9eaf7e970b8b6337506b0b700b4cdd94c28e27378df32010033b4c390ac00",
+          "hash": "3f377ad2f048f8119e6937d5dde5bbb27d62b7c2ef233d73e451f6129a4aa37b",
           "importOrder": [
             "src/types/handoff.ts",
             "src/types/approval.ts",
@@ -6294,7 +6346,7 @@
             "computeOutputHash",
             "computePacketHash"
           ],
-          "hash": "c97a2ddc21b9c559d367ffd287ca873affe98ae4dd7f222f02f718e75bf6a00a",
+          "hash": "846acbe663d9f2090f45d02355b9400852d7401dd587abe2c84d6038de5be37e",
           "importsFiles": [
             "src/handoff/schema/packet.ts"
           ],
@@ -6395,7 +6447,7 @@
           "path": "src/handoff/intervention/intervention-sql.ts"
         },
         {
-          "hash": "3c78b4dbe9f1b9b0bf2f3a2ef7d0164e962a1c69478f56ef36b03033019cbf4e",
+          "hash": "df698e95e7e38681752950bb5dc99dfb360e8c95adfefda2d93ea18f2effb8d4",
           "importNames": [
             {
               "form": "import",
@@ -6651,7 +6703,7 @@
             "stopTrial",
             "validateCandidate"
           ],
-          "hash": "2961194648f8e931d7f798d199f6496ed8617b1af9857e6ce1896cf7c62429ad",
+          "hash": "c70cb8a76528724f1767d17a5be3a64c8ec0755d2d994822e26f7bbd493a4c34",
           "importOrder": [
             "src/handoff/calibration/calibration-store.ts",
             "src/handoff/policy/policy-store.ts",
@@ -6966,7 +7018,7 @@
             "estimateTokens",
             "truncateToTokenBudget"
           ],
-          "hash": "87bed483815a0c211ab006e9bfeef85a0f10635bc6cc36c25fb336475c6e4ce4",
+          "hash": "1786d93dc386cb80680033eef7ff1e3ceeb3675eced5cb7d3a7e2e4bdadce921",
           "path": "src/handoff/render/truncation-policy.ts"
         },
         {
@@ -7094,7 +7146,19 @@
           "path": "src/handoff/schema/version.ts"
         },
         {
-          "hash": "ab16df1c342710c23a4bfc82d43acdf1d7ceafd1150f253a9eb1bdafa5773d01",
+          "failurePaths": [
+            {
+              "in": "storagePath",
+              "kind": "throw",
+              "line": 37
+            },
+            {
+              "in": "storagePath",
+              "kind": "throw",
+              "line": 40
+            }
+          ],
+          "hash": "27309cf6b4d7f50918728fe89a32b1faa6487018a870c8513968494beaff0582",
           "path": "src/handoff/store/artifact-cas.ts"
         },
         {
@@ -7427,7 +7491,7 @@
           "exports": [
             "minimatch"
           ],
-          "hash": "d20075561c21d45956dc00941e9fd887b9774f4339ef22f43bf269f746b6fe9b",
+          "hash": "1b4328d6f493141912ee410d8dd81328a574b6fae4363678eb14cd54c88761b9",
           "path": "src/lib/glob.ts"
         },
         {
@@ -7449,7 +7513,7 @@
             "isValidFeatureTransition",
             "isValidPacketTransition"
           ],
-          "hash": "d6b472583523c18d6846e3c96308e2e8d5cf0efcd7f19e4fd6802da230bb0090",
+          "hash": "61c799acfe536622997e9d5c52aa1f564a36d1d5a4d9b64a6140a64460faceca",
           "importsFiles": [
             "src/types/common.ts"
           ],
@@ -7988,10 +8052,10 @@
             {
               "in": "freezeBlueprint",
               "kind": "throw",
-              "line": 183
+              "line": 187
             }
           ],
-          "hash": "e3819e54edb17a866ea660bf1c7923fa86cee8fc93ff12cfe15820182838ee5e",
+          "hash": "e534b8f1d5bddfe9ce382a74819f6d58c6dfc0808663e46aaaee8c102514064c",
           "importOrder": [
             "src/planner/schema.ts",
             "src/planner/templates.ts",
@@ -8010,7 +8074,19 @@
             "detectAntiPatterns",
             "explainRecommendation"
           ],
-          "hash": "22179674d6accd42dab1f3f0697c7c47a5a3149e5aa9f720bc8ec284638a9070",
+          "failurePaths": [
+            {
+              "in": "assessFit",
+              "kind": "throw",
+              "line": 53
+            },
+            {
+              "in": "detectAntiPatterns",
+              "kind": "throw",
+              "line": 170
+            }
+          ],
+          "hash": "fb58b61c14b05f69a09d1deda7ec9514cfe39f23c7bcc72742fc85ec61873b73",
           "importsFiles": [
             "src/planner/types.ts"
           ],
@@ -8022,7 +8098,7 @@
             "validateRunBlueprint",
             "validateRunPlan"
           ],
-          "hash": "5b0eb6dacd5a2c85895c06d48cc7e950e9e87c75d06c81b3e7084ddf427336eb",
+          "hash": "8535145a435fe1e6551c476e3fc2d4f22baab57b05f51c2bee851810f9577c59",
           "path": "src/planner/schema.ts"
         },
         {
@@ -8233,20 +8309,15 @@
             {
               "in": "validateArtifactManifest",
               "kind": "catch",
-              "line": 105
+              "line": 113
             },
             {
               "in": "validateWriteback",
               "kind": "catch",
-              "line": 121
-            },
-            {
-              "in": "validateWriteback",
-              "kind": "catch",
-              "line": 125
+              "line": 141
             }
           ],
-          "hash": "48a1cf63af74c502c77d3c1476dbc1ff229ccc190ba68277415162d89b5c0acc",
+          "hash": "0642cc4c887b80ca916f6a2aebbea9be848886a1d9dc8ed0665cd49c396e5040",
           "path": "src/schema/submission.ts"
         },
         {
@@ -8320,20 +8391,20 @@
       "origin": "authored",
       "outsidePlaces": [
         {
-          "reads": 129,
+          "reads": 133,
           "where": [
             "caller"
           ],
           "writes": 3
         }
       ],
-      "outsideReads": 129,
+      "outsideReads": 133,
       "outsideWrites": 3,
       "role": "code",
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 72,
+      "testedBy": 73,
       "unresolvedSites": 0
     },
     {
@@ -8396,7 +8467,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "bb20d9dd7e674e6f4e5de899e045de993356792c0cf7d4c0a3f7032f148c5b83",
+          "hash": "6a3c50f04b4e711ffdb91bce134b8b0fd21cbd63d4fbc8124cca18c98512c828",
           "importNames": [
             {
               "form": "import",
@@ -8440,16 +8511,14 @@
             "src/console/action-availability.ts",
             "src/console/audit-trail.ts",
             "src/console/run-model.ts",
-            "src/console/hook-feed.ts",
-            "src/hooks/policy.ts"
+            "src/console/hook-feed.ts"
           ],
           "importsFiles": [
             "src/commands/console-actions.ts",
             "src/console/action-availability.ts",
             "src/console/audit-trail.ts",
             "src/console/hook-feed.ts",
-            "src/console/run-model.ts",
-            "src/hooks/policy.ts"
+            "src/console/run-model.ts"
           ],
           "packages": [
             {
@@ -8465,7 +8534,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "413846386e7f4c5f285b834683f53ce4771449a988b1db6f32aaead3f3934954",
+          "hash": "1b0acc0fbc6f3c4fd23b45930d788d8dccc5699e54e235ac0c68baa5594124c0",
           "importNames": [
             {
               "form": "import",
@@ -8532,7 +8601,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "b0be3e3330d483ee1d283f67008d2c8a435f3ca5c876feff37882af9b2279638",
+          "hash": "83930efe646824a465caff1b933c86db6cd33275a2fb39b2c7f36263bc827ad9",
           "importNames": [
             {
               "form": "import",
@@ -8632,7 +8701,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "0c58b941bc56fee7471ec64595d70713838b49e68ffa1343d726f0d1f0c6d5c7",
+          "hash": "382bf7a44d8baa37d9a664ac64baeefebf77549525ebecf55268e06cb5133b26",
           "importNames": [
             {
               "form": "import",
@@ -8730,7 +8799,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "53531779bbeb33e18c69b51a82a2c709483925ee4a220d7ff3f5b8b3247eb198",
+          "hash": "313c7acea188efdc0ae5e09443f9fe3239da31b8bce1f24af40fa3cb15c2db55",
           "importNames": [
             {
               "form": "import",
@@ -8755,7 +8824,6 @@
             "src/console/run-outcome.ts",
             "src/console/run-handoff.ts",
             "src/console/promotion-check.ts",
-            "src/console/approval-invalidation.ts",
             "src/console/export-model.ts",
             "src/console/export-markdown.ts",
             "src/console/export-json.ts",
@@ -8764,7 +8832,6 @@
             "test/trials/trial-fixtures.ts"
           ],
           "importsFiles": [
-            "src/console/approval-invalidation.ts",
             "src/console/export-json.ts",
             "src/console/export-markdown.ts",
             "src/console/export-model.ts",
@@ -8841,7 +8908,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "a4b179a710680607e22f0de3d84728b0d93308842a3d9a5c1a77cd554fb8a42e",
+          "hash": "a28b6c4eaff7497ce9194d4c14279c0e3accecfe67ae801617fdb00a94dd93f9",
           "importNames": [
             {
               "form": "import",
@@ -8897,7 +8964,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "93fcf69fc272a5f0cee5a15a1d7f30bc09d5831f734db00fc88f99ddccb0d930",
+          "hash": "2b67d20ac856012e6fec7390d1c8b92e6e3a74c35f3a86e9cff4cfc65555e290",
           "importNames": [
             {
               "form": "import",
@@ -8938,7 +9005,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "799900e304d1109c6387d412e1477eb0b2ecfa36b2c61b3a3c3a8cb749e132c8",
+          "hash": "18c6409f8578fc0c718cf7941805e962f7f0661157efac3cc0fa6eb5d65a230b",
           "importNames": [
             {
               "form": "import",
@@ -9079,7 +9146,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "644a05ac14db5f2b1ec706357628474ae84e71ad23234a372bbb25d9f882f9ab",
+          "hash": "b35991cbb4ac651cc9eaec07893354272a170c30986582a059acef0ac941b2a3",
           "importNames": [
             {
               "form": "import",
@@ -9135,7 +9202,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "4c4588ef9cea8702caf389dcbd3aa8d15a4e0ab75593392db06efbc28668e73c",
+          "hash": "aaf0d6b26d4d99d28721921e9c88fed354c14da3d25c7faf927882effcf46096",
           "importNames": [
             {
               "form": "import",
@@ -9239,7 +9306,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "16817d21ee18f7e428d7c4fbb6a73da648e5791e868f3a05c2087298eba743a8",
+          "hash": "c6e71c099d3209de524befbce78ad7911f1fe4ecaddb757b69f540525af40760",
           "importsFiles": [
             "src/runtime/sdk-runtime.ts",
             "src/runtime/session-registry.ts"
@@ -9310,7 +9377,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "96ddcde1f832eb55c2c05c9870b04839134a87346c6231a089366d594caaf19a",
+          "hash": "5091cda71cde0e6e2e4ae56f83674a378385d3704a9dbc5ba243c891a65822be",
           "importNames": [
             {
               "form": "import",
@@ -9347,8 +9414,7 @@
             }
           ],
           "importsFiles": [
-            "src/fitness/engine.ts",
-            "src/fitness/types.ts"
+            "src/fitness/engine.ts"
           ],
           "packages": [
             {
@@ -9364,7 +9430,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "e56230a6c7b641a396aa555fef1e0e971544cf850bc4ca5130f8ee55c280eea3",
+          "hash": "3b0a1d424652938c2120700c844d4572dca18573488652cd9a2e1e51151117e1",
           "importNames": [
             {
               "form": "import",
@@ -9407,6 +9473,96 @@
           "path": "test/fixtures/auto-test-packets.json"
         },
         {
+          "hash": "8bc76cc922260d1765436670f47a47f55e76443c71feb5fd89e87d55edbaaf72",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "afterEach"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 2,
+              "names": [
+                {
+                  "name": "default"
+                }
+              ],
+              "purl": "pkg:npm/fast-check",
+              "specifier": "fast-check",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "src/schema/submission.ts",
+            "src/planner/schema.ts",
+            "src/planner/freeze.ts",
+            "src/planner/rules.ts",
+            "src/planner/types.ts",
+            "src/lib/transitions.ts",
+            "src/lib/glob.ts",
+            "src/lib/ids.ts",
+            "src/handoff/integrity/hash.ts",
+            "src/handoff/integrity/verify-packet.ts",
+            "src/handoff/store/artifact-cas.ts",
+            "src/handoff/render/truncation-policy.ts",
+            "src/console/promotion-check.ts",
+            "src/console/approval-invalidation.ts",
+            "src/types/common.ts",
+            "src/handoff/schema/packet.ts",
+            "src/types/handoff.ts",
+            "src/types/approval.ts"
+          ],
+          "importsFiles": [
+            "src/console/approval-invalidation.ts",
+            "src/console/promotion-check.ts",
+            "src/handoff/integrity/hash.ts",
+            "src/handoff/integrity/verify-packet.ts",
+            "src/handoff/render/truncation-policy.ts",
+            "src/handoff/schema/packet.ts",
+            "src/handoff/store/artifact-cas.ts",
+            "src/lib/glob.ts",
+            "src/lib/ids.ts",
+            "src/lib/transitions.ts",
+            "src/planner/freeze.ts",
+            "src/planner/rules.ts",
+            "src/planner/schema.ts",
+            "src/planner/types.ts",
+            "src/schema/submission.ts",
+            "src/types/approval.ts",
+            "src/types/common.ts",
+            "src/types/handoff.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/fast-check"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "test/fuzz/property-fuzz.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "hash": "2c3aa41165a054f7059f544af3e9f37be569b3e6feda8f75d28367b610e129c2",
           "importNames": [
             {
@@ -9445,7 +9601,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "46988fea4903f6159f478f74888a5bb9ec892ac6c5237275e9e352b830ab9f2a",
+          "hash": "9ebe1adaa5c55f7e1f56a53cfc3c3b98478aa1a20c0d605291f806c683b4a558",
           "importNames": [
             {
               "form": "import",
@@ -9473,7 +9629,6 @@
             "src/handoff/api/create-handoff.ts",
             "src/handoff/api/render-handoff.ts",
             "src/handoff/api/resolve-approval-handoff.ts",
-            "src/handoff/api/resolve-handoff.ts",
             "src/handoff/integrity/invalidation-engine.ts",
             "src/handoff/bridge/execution-to-handoff.ts",
             "src/handoff/schema/packet.ts",
@@ -9485,7 +9640,6 @@
             "src/handoff/api/create-handoff.ts",
             "src/handoff/api/render-handoff.ts",
             "src/handoff/api/resolve-approval-handoff.ts",
-            "src/handoff/api/resolve-handoff.ts",
             "src/handoff/bridge/execution-to-handoff.ts",
             "src/handoff/integrity/invalidation-engine.ts",
             "src/handoff/schema/packet.ts",
@@ -9815,7 +9969,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "743783462297b65a667c90d7c4efb2295f441d87c87affa4fd7ebc9d88d91cab",
+          "hash": "cb4f9d298d16eaf5db8b235cca2305497dbba5b0a80705d081a676c2500f8e4e",
           "importNames": [
             {
               "form": "import",
@@ -9842,7 +9996,6 @@
             "src/handoff/store/handoff-store.ts",
             "src/handoff/queue/queue-store.ts",
             "src/handoff/api/create-handoff.ts",
-            "src/handoff/api/create-decision-brief.ts",
             "src/handoff/queue/derive-queue-item.ts",
             "src/handoff/queue/queue-actions.ts",
             "src/handoff/api/queue-api.ts",
@@ -9851,13 +10004,11 @@
             "src/handoff/decision/derive-decision-brief.ts",
             "src/handoff/schema/packet.ts",
             "src/handoff/decision/types.ts",
-            "src/handoff/queue/types.ts",
             "test/handoff/helpers.ts",
             "src/lib/ids.ts"
           ],
           "importsFiles": [
             "src/db/connection.ts",
-            "src/handoff/api/create-decision-brief.ts",
             "src/handoff/api/create-handoff.ts",
             "src/handoff/api/queue-api.ts",
             "src/handoff/bridge/execution-to-handoff.ts",
@@ -9867,7 +10018,6 @@
             "src/handoff/queue/derive-queue-item.ts",
             "src/handoff/queue/queue-actions.ts",
             "src/handoff/queue/queue-store.ts",
-            "src/handoff/queue/types.ts",
             "src/handoff/schema/packet.ts",
             "src/handoff/store/handoff-sql.ts",
             "src/handoff/store/handoff-store.ts",
@@ -10041,7 +10191,7 @@
           "path": "test/handoff/helpers.ts"
         },
         {
-          "hash": "f25d7fb357077ce98691c2cbb9aadd11a6284cc4a33b362d8c79928587b59a7c",
+          "hash": "924e526bf4b9b026b342b41874afcce1966a8bf6f65e8bc69ec52ba64c6ed9d6",
           "importNames": [
             {
               "form": "import",
@@ -10114,7 +10264,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "392b731cd56e4c7af4546e2136d5960d0bff3f74e4d5cbbab4c7618724741a47",
+          "hash": "787db5d2f59e6cb7b282780e88b6332a431b0e21ef241d94198cf3b714e46164",
           "importNames": [
             {
               "form": "import",
@@ -10537,7 +10687,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "aed463507d9fd1392c6946637b013ed5149908cdd69f1dda3f88c4a141d810b2",
+          "hash": "576b7546c96307d4a6821ecea9f75279d5103fa222fc160946e5a6bda24e3248",
           "importNames": [
             {
               "form": "import",
@@ -10672,7 +10822,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "2490e12cd6c85467bc287f14c4304e60974cbd974e8244efcafa722f9f9e6fb9",
+          "hash": "64df2d90d682f4b17a3cb105b3c4351670e74243f42d707bdc32521343768cbd",
           "importNames": [
             {
               "form": "import",
@@ -10709,9 +10859,7 @@
             "src/handoff/supervisor/supervisor-actions.ts",
             "src/handoff/api/supervisor-api.ts",
             "src/handoff/schema/packet.ts",
-            "src/handoff/decision/types.ts",
-            "test/handoff/helpers.ts",
-            "src/lib/ids.ts"
+            "test/handoff/helpers.ts"
           ],
           "importsFiles": [
             "src/db/connection.ts",
@@ -10720,7 +10868,6 @@
             "src/handoff/api/supervisor-api.ts",
             "src/handoff/bridge/execution-to-handoff.ts",
             "src/handoff/decision/derive-decision-brief.ts",
-            "src/handoff/decision/types.ts",
             "src/handoff/integrity/invalidation-engine.ts",
             "src/handoff/queue/derive-queue-item.ts",
             "src/handoff/queue/queue-actions.ts",
@@ -10730,7 +10877,6 @@
             "src/handoff/store/handoff-store.ts",
             "src/handoff/supervisor/supervisor-actions.ts",
             "src/handoff/supervisor/supervisor-store.ts",
-            "src/lib/ids.ts",
             "test/handoff/helpers.ts"
           ],
           "packages": [
@@ -10987,7 +11133,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "c4bf570a8b61c4b6299c977ab06b0ef66d00317bb86faa4da14d8a9033fe0b86",
+          "hash": "bb472131a92f8304fe3ba4870f4c0bc80faf291817d615627bd5b4602f00493f",
           "importNames": [
             {
               "form": "import",
@@ -11001,9 +11147,6 @@
                 },
                 {
                   "name": "expect"
-                },
-                {
-                  "name": "beforeEach"
                 }
               ],
               "purl": "pkg:npm/vitest",
@@ -11301,7 +11444,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "ae1066a1540dcdf3e819a26c361e5f036519f5eea336b6d6a48a919defd405a1",
+          "hash": "d4e08a4c76334ebd5834cedb6bafdd344b02c996ce904e3ddb29f88ac8b2b1fc",
           "importNames": [
             {
               "form": "import",
@@ -11315,9 +11458,6 @@
                 },
                 {
                   "name": "expect"
-                },
-                {
-                  "name": "vi"
                 },
                 {
                   "name": "beforeEach"
@@ -11594,7 +11734,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "379f80d13abb5b3ebb896b18a59bb714b5d1364c0ae9ccd7e233550cdd7c1f8c",
+          "hash": "8473bef954444f40864d3f0b1372b5dee18b39c5710017b7ad99714023db55b7",
           "importNames": [
             {
               "form": "import",
@@ -11696,7 +11836,7 @@
             "trialC_PartialSuccess",
             "trialC_Stopped"
           ],
-          "hash": "751424062ad4693ee0451d68214e294f53328542adc4e8f0c1f5a69725768e96",
+          "hash": "8b9b20407d989066237617c21b850446eb294cfac607626834effa94848d1881",
           "importOrder": [
             "src/console/run-model.ts",
             "src/console/hook-feed.ts",
@@ -11710,7 +11850,7 @@
           "path": "test/trials/trial-fixtures.ts"
         },
         {
-          "hash": "16a6a309872e0a5e14e074e21c1af11bdb54a7e83361c73d5810d63fb5e9b20b",
+          "hash": "c9551428f38d64e942b8da0a69779ac1ef1cb19fe4434ab74e29d4ae11de88b2",
           "importNames": [
             {
               "form": "import",
@@ -12023,7 +12163,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "7846eae5f609a8b0eaa63d3eff46cb4166a0d731529b9e74c07f16791f010a07",
+          "hash": "f90158f8caf681577fb337e6c27c1458154b4b3532dd8b93ac131618f5536ba4",
           "importNames": [
             {
               "form": "import",
@@ -12094,7 +12234,7 @@
   ],
   "doors": [
     {
-      "checksCount": 0,
+      "checksCount": 1,
       "commands": [
         {
           "dir": "",
@@ -12134,7 +12274,15 @@
           "programs": [
             "npm"
           ],
-          "step": "8"
+          "step": "6"
+        },
+        {
+          "dir": "",
+          "job": "ci",
+          "programs": [
+            "npm"
+          ],
+          "step": "9"
         }
       ],
       "elsewhere": [],
@@ -12212,7 +12360,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 71
+          "files": 73
         }
       ],
       "readers": [],
@@ -12233,7 +12381,15 @@
           "matched": true,
           "path": "src/",
           "runKind": "executes",
-          "via": "tsc tsconfig.json"
+          "via": "eslint eslint.config.js"
+        },
+        {
+          "directory": true,
+          "job": "ci",
+          "matched": true,
+          "path": "test/",
+          "runKind": "checks",
+          "via": "eslint eslint.config.js"
         },
         {
           "job": "ci",
@@ -12277,6 +12433,14 @@
           "job": "ci",
           "matched": true,
           "path": "test/fitness/",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "directory": true,
+          "job": "ci",
+          "matched": true,
+          "path": "test/fuzz/",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -12539,7 +12703,7 @@
           "via": "vitest vitest.config.ts"
         }
       ],
-      "runsCount": 44,
+      "runsCount": 46,
       "secrets": [],
       "sends": {
         "deploysPages": false,
@@ -12556,11 +12720,11 @@
         {
           "config": "vitest.config.ts",
           "coverage": true,
-          "files": 69,
+          "files": 70,
           "job": "ci",
           "junit": true,
           "runner": "vitest",
-          "step": "5",
+          "step": "6",
           "through": [
             "npm test"
           ]
@@ -12747,6 +12911,75 @@
       "checksCount": 0,
       "commands": [],
       "elsewhere": [],
+      "file": ".github/workflows/scorecard.yml",
+      "jobs": [
+        {
+          "basis": "declared",
+          "name": "analysis",
+          "runsOn": [
+            {
+              "labels": [
+                "ubuntu-latest"
+              ],
+              "platform": {
+                "cpu": "x64",
+                "libc": "glibc",
+                "os": "linux"
+              }
+            }
+          ]
+        }
+      ],
+      "landings": [],
+      "mentions": [],
+      "name": "OpenSSF Scorecard",
+      "permissions": [
+        "actions:read",
+        "contents:read",
+        "id-token:write",
+        "security-events:write"
+      ],
+      "pushes": false,
+      "reach": [],
+      "readers": [],
+      "runs": [],
+      "runsCount": 0,
+      "secrets": [],
+      "sends": {
+        "deploysPages": false,
+        "dispatchesTo": [],
+        "opensIssues": false,
+        "opensIssuesOnFailure": false,
+        "opensPullRequests": false,
+        "publishes": false,
+        "publishesTo": [],
+        "releases": false
+      },
+      "stages": [],
+      "triggers": [
+        {
+          "event": "branch_protection_rule"
+        },
+        {
+          "cron": "41 22 * * 5",
+          "event": "schedule"
+        },
+        {
+          "event": "workflow_dispatch"
+        }
+      ],
+      "uses": [
+        "actions/checkout",
+        "actions/upload-artifact",
+        "github/codeql-action/upload-sarif",
+        "ossf/scorecard-action"
+      ],
+      "usesWorkflowToken": false
+    },
+    {
+      "checksCount": 0,
+      "commands": [],
+      "elsewhere": [],
       "file": "package.json",
       "kind": "command",
       "landings": [],
@@ -12822,8 +13055,8 @@
   ],
   "engine": "1.28.0",
   "generatedFrom": {
-    "commit": "4a92b8d5b426fa20339bb6eb4b41020969035604",
-    "tracked": 476
+    "commit": "88b5a72cd05e5b5f8cfc994c9afb0e652460250e",
+    "tracked": 481
   },
   "landings": [
     {
@@ -13240,6 +13473,16 @@
       "field": "devDependencies",
       "kind": "registry",
       "manifest": "package.json",
+      "name": "@eslint/js",
+      "purl": "pkg:npm/%40eslint/js",
+      "range": "^9.39.5",
+      "version": "9.39.5",
+      "versionFrom": "package-lock.json"
+    },
+    {
+      "field": "devDependencies",
+      "kind": "registry",
+      "manifest": "package.json",
       "name": "@types/better-sqlite3",
       "purl": "pkg:npm/%40types/better-sqlite3",
       "range": "^7.6.12",
@@ -13290,6 +13533,16 @@
       "field": "devDependencies",
       "kind": "registry",
       "manifest": "package.json",
+      "name": "fast-check",
+      "purl": "pkg:npm/fast-check",
+      "range": "^4.11.0",
+      "version": "4.11.0",
+      "versionFrom": "package-lock.json"
+    },
+    {
+      "field": "devDependencies",
+      "kind": "registry",
+      "manifest": "package.json",
       "name": "tsx",
       "purl": "pkg:npm/tsx",
       "range": "^4.19.0",
@@ -13304,6 +13557,16 @@
       "purl": "pkg:npm/typescript",
       "range": "^5.7.0",
       "version": "5.9.3",
+      "versionFrom": "package-lock.json"
+    },
+    {
+      "field": "devDependencies",
+      "kind": "registry",
+      "manifest": "package.json",
+      "name": "typescript-eslint",
+      "purl": "pkg:npm/typescript-eslint",
+      "range": "^8.75.0",
+      "version": "8.75.0",
       "versionFrom": "package-lock.json"
     },
     {
@@ -13371,6 +13634,6 @@
   "packagesPublished": [],
   "submodules": [],
   "symlinks": [],
-  "testFiles": 74,
+  "testFiles": 75,
   "unassigned": []
 }

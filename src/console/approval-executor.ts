@@ -83,7 +83,7 @@ export function executeApprove(input: ApproveInput): ApproveResult {
       reason: 'No handoff available — no active run found',
       blockers: [{ kind: 'no_handoff', description: 'No active run found', targetId: null }],
       notes: [],
-      handoffVerdict: 'incomplete' as any,
+      handoffVerdict: 'incomplete' as PromotionCheckResult['handoffVerdict'],
       handoffFingerprint: '',
       recommendedAction: null,
     };

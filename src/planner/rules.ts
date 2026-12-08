@@ -49,6 +49,9 @@ function adjustRank(rank: number, delta: number): number {
 }
 
 export function assessFit(input: PlannerInput): FitAssessment {
+  if (!Object.hasOwn(BREAK_EVEN, input.workClass)) {
+    throw new Error(`Unknown workClass: ${String(input.workClass)}`);
+  }
   const breakEven = BREAK_EVEN[input.workClass];
   let rank = FIT_RANK[BASE_FIT[input.workClass]];
 
@@ -163,6 +166,9 @@ function buildReasons(input: PlannerInput, fitLevel: FitLevel, mode: ModeRecomme
 }
 
 export function detectAntiPatterns(input: PlannerInput): AntiPatternWarning[] {
+  if (!Object.hasOwn(BREAK_EVEN, input.workClass)) {
+    throw new Error(`Unknown workClass: ${String(input.workClass)}`);
+  }
   const warnings: AntiPatternWarning[] = [];
   const breakEven = BREAK_EVEN[input.workClass];
 

@@ -3,7 +3,6 @@ import {
   computeAllActions,
   computeActionAvailability,
 } from '../../src/console/action-availability.js';
-import type { ActionAvailability, Precondition } from '../../src/console/action-availability.js';
 import type { RunModel, RunOverview, PacketNode, GateStatus } from '../../src/console/run-model.js';
 import type { HookFeedResult, HookEvent, HookFeedSummary } from '../../src/console/hook-feed.js';
 import { MAX_RETRIES } from '../../src/hooks/policy.js';
