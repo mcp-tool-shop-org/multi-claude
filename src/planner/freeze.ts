@@ -150,17 +150,21 @@ export function validateBlueprint(blueprint: RunBlueprint): ReadinessResult {
   const warnings: string[] = [];
 
   // Additional checks beyond schema validation
-  for (const wave of blueprint.waves) {
-    for (const pkt of wave.packets) {
-      if (!pkt.allowedFiles || pkt.allowedFiles.length === 0) {
-        warnings.push(`Packet ${pkt.packetId} (${pkt.label}) has no allowedFiles assigned`);
-      }
-      if (
-        !pkt.budgetMinutes ||
-        !Array.isArray(pkt.budgetMinutes) ||
-        pkt.budgetMinutes.length !== 2
-      ) {
-        failures.push(`Packet ${pkt.packetId} has no budgetMinutes assigned`);
+  if (blueprint && typeof blueprint === 'object' && Array.isArray(blueprint.waves)) {
+    for (const wave of blueprint.waves) {
+      if (!wave || typeof wave !== 'object' || !Array.isArray(wave.packets)) continue;
+      for (const pkt of wave.packets) {
+        if (!pkt || typeof pkt !== 'object') continue;
+        if (!pkt.allowedFiles || !Array.isArray(pkt.allowedFiles) || pkt.allowedFiles.length === 0) {
+          warnings.push(`Packet ${String(pkt.packetId)} (${String(pkt.label)}) has no allowedFiles assigned`);
+        }
+        if (
+          !pkt.budgetMinutes ||
+          !Array.isArray(pkt.budgetMinutes) ||
+          pkt.budgetMinutes.length !== 2
+        ) {
+          failures.push(`Packet ${String(pkt.packetId)} has no budgetMinutes assigned`);
+        }
       }
     }
   }

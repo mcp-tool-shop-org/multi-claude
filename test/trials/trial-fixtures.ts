@@ -6,7 +6,7 @@
  */
 
 import type { RunModel, RunOverview, PacketNode, WorkerSession, GateStatus } from '../../src/console/run-model.js';
-import type { HookFeedResult, HookFeedEvent } from '../../src/console/hook-feed.js';
+import type { HookFeedResult } from '../../src/console/hook-feed.js';
 import type { AuditEntry } from '../../src/types/actions.js';
 
 // ── Shared helpers ──────────────────────────────────────────────────

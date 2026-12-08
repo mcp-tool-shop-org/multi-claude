@@ -22,18 +22,16 @@ import { migrateHandoffSchema } from '../../src/handoff/store/handoff-sql.js';
 import { HandoffStore } from '../../src/handoff/store/handoff-store.js';
 import { QueueStore } from '../../src/handoff/queue/queue-store.js';
 import { createHandoff } from '../../src/handoff/api/create-handoff.js';
-import { createDecisionBrief } from '../../src/handoff/api/create-decision-brief.js';
 import { classifyPriority, deriveQueueItem, enqueueDecisionBrief } from '../../src/handoff/queue/derive-queue-item.js';
-import { actOnQueueItem, propagateStaleness, propagateInvalidation, requeueStaleItem } from '../../src/handoff/queue/queue-actions.js';
+import { actOnQueueItem, propagateStaleness, propagateInvalidation } from '../../src/handoff/queue/queue-actions.js';
 import { enqueueHandoff, listQueue, inspectQueueItem, inspectByHandoff } from '../../src/handoff/api/queue-api.js';
 import { invalidatePacketVersion } from '../../src/handoff/integrity/invalidation-engine.js';
 import { bridgeExecutionPacket } from '../../src/handoff/bridge/execution-to-handoff.js';
 import { deriveDecisionBrief } from '../../src/handoff/decision/derive-decision-brief.js';
 import type { HandoffId } from '../../src/handoff/schema/packet.js';
 import type { DecisionBrief } from '../../src/handoff/decision/types.js';
-import type { PriorityClass } from '../../src/handoff/queue/types.js';
 import { tempDbPath } from './helpers.js';
-import { nowISO, generateId } from '../../src/lib/ids.js';
+import { nowISO } from '../../src/lib/ids.js';
 
 // ── Test fixture ─────────────────────────────────────────────────────
 
@@ -402,7 +400,7 @@ describe('staleness propagation', () => {
     const { db, handoffStore, queueStore } = openStores(dbPath);
     try {
       const brief = deriveBrief(handoffStore, handoffId, 'reviewer');
-      const item = enqueueDecisionBrief(queueStore, brief, 'test');
+      const _item = enqueueDecisionBrief(queueStore, brief, 'test');
 
       invalidatePacketVersion(handoffStore, {
         handoffId, packetVersion: 1,
@@ -639,7 +637,7 @@ describe('queue inspect', () => {
     const dbPath = tempDbPath();
     seedFullDb(dbPath);
 
-    const { db, handoffStore, queueStore } = openStores(dbPath);
+    const { db, handoffStore: _handoffStore, queueStore } = openStores(dbPath);
     try {
       const result = inspectQueueItem(queueStore, 'qi-nonexistent');
       expect(result.ok).toBe(false);

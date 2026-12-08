@@ -141,6 +141,10 @@ function isStringArray(v: unknown): v is string[] {
 // validateRunPlan
 // ---------------------------------------------------------------------------
 
+function ownProp(obj: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(obj, key) ? obj[key] : undefined;
+}
+
 export function validateRunPlan(plan: unknown): ValidationResult {
   const errors: string[] = [];
 
@@ -148,16 +152,16 @@ export function validateRunPlan(plan: unknown): ValidationResult {
     return { valid: false, errors: ['plan must be an object'] };
   }
 
-  if (!isNonEmptyString(plan['id'])) errors.push('id must be a non-empty string');
-  if (!isNonEmptyString(plan['createdAt'])) errors.push('createdAt must be a non-empty string');
-  if (!isPositiveInt(plan['version'])) errors.push('version must be a positive integer');
-  if (!isBoolean(plan['frozen'])) errors.push('frozen must be a boolean');
+  if (!isNonEmptyString(ownProp(plan, 'id'))) errors.push('id must be a non-empty string');
+  if (!isNonEmptyString(ownProp(plan, 'createdAt'))) errors.push('createdAt must be a non-empty string');
+  if (!isPositiveInt(ownProp(plan, 'version'))) errors.push('version must be a positive integer');
+  if (!isBoolean(ownProp(plan, 'frozen'))) errors.push('frozen must be a boolean');
 
-  if (!isObject(plan['input'])) {
+  if (!isObject(ownProp(plan, 'input'))) {
     errors.push('input must be an object');
   }
 
-  if (!isObject(plan['assessment'])) {
+  if (!isObject(ownProp(plan, 'assessment'))) {
     errors.push('assessment must be an object');
   }
 
@@ -179,37 +183,39 @@ export function validateRunBlueprint(blueprint: unknown): ValidationResult {
 
   // Required string fields
   for (const field of ['id', 'planId', 'createdAt', 'templateId', 'workClass', 'repoRoot']) {
-    if (!isNonEmptyString(b[field])) errors.push(`${field} must be a non-empty string`);
+    if (!isNonEmptyString(ownProp(b, field))) errors.push(`${field} must be a non-empty string`);
   }
 
-  if (!isPositiveInt(b['version'])) errors.push('version must be a positive integer');
-  if (!isBoolean(b['frozen'])) errors.push('frozen must be a boolean');
+  if (!isPositiveInt(ownProp(b, 'version'))) errors.push('version must be a positive integer');
+  if (!isBoolean(ownProp(b, 'frozen'))) errors.push('frozen must be a boolean');
 
   // waves — non-empty
-  if (!Array.isArray(b['waves']) || (b['waves'] as unknown[]).length === 0) {
+  const rawWaves = ownProp(b, 'waves');
+  if (!Array.isArray(rawWaves) || rawWaves.length === 0) {
     errors.push('waves must be a non-empty array');
     return { valid: false, errors };
   }
 
-  const waves = b['waves'] as WaveDefinition[];
-
   // couplingGuards non-empty
-  if (!Array.isArray(b['couplingGuards']) || (b['couplingGuards'] as unknown[]).length === 0) {
+  const rawGuards = ownProp(b, 'couplingGuards');
+  if (!Array.isArray(rawGuards) || rawGuards.length === 0) {
     errors.push('couplingGuards must be a non-empty array');
   }
 
   // verifierChecklist non-empty
-  if (!Array.isArray(b['verifierChecklist']) || (b['verifierChecklist'] as unknown[]).length === 0) {
+  const rawChecklist = ownProp(b, 'verifierChecklist');
+  if (!Array.isArray(rawChecklist) || rawChecklist.length === 0) {
     errors.push('verifierChecklist must be a non-empty array');
   }
 
   // humanGates non-empty
-  if (!Array.isArray(b['humanGates']) || (b['humanGates'] as unknown[]).length === 0) {
+  const rawGates = ownProp(b, 'humanGates');
+  if (!Array.isArray(rawGates) || rawGates.length === 0) {
     errors.push('humanGates must be a non-empty array');
   }
 
   // readinessResult must be object
-  if (!isObject(b['readinessResult'])) {
+  if (!isObject(ownProp(b, 'readinessResult'))) {
     errors.push('readinessResult must be an object');
   }
 
@@ -220,60 +226,102 @@ export function validateRunBlueprint(blueprint: unknown): ValidationResult {
   const allPacketIds = new Set<string>();
   const packetWaveMap = new Map<string, number>(); // packetId -> wave number
 
-  for (const wave of waves) {
-    if (!Array.isArray(wave.packets)) {
-      errors.push(`wave ${String(wave.wave)} packets must be an array`);
+  for (let wi = 0; wi < rawWaves.length; wi++) {
+    const wave = rawWaves[wi];
+    if (!isObject(wave)) {
+      errors.push(`wave at index ${String(wi)} must be an object`);
+      continue;
+    }
+
+    const waveNum = ownProp(wave, 'wave');
+    if (!isPositiveInt(waveNum)) {
+      errors.push(`wave at index ${String(wi)} must have a positive integer wave number`);
+      continue;
+    }
+
+    const rawPackets = ownProp(wave, 'packets');
+    if (!Array.isArray(rawPackets)) {
+      errors.push(`wave ${String(waveNum)} packets must be an array`);
       continue;
     }
 
     // Check file overlap within the same wave
     const waveFiles = new Map<string, string>(); // file -> packetId that owns it
-    for (const pkt of wave.packets) {
-      // Duplicate packetId check
-      if (allPacketIds.has(pkt.packetId)) {
-        errors.push(`duplicate packetId: ${pkt.packetId}`);
+    for (let pi = 0; pi < rawPackets.length; pi++) {
+      const pkt = rawPackets[pi];
+      if (!isObject(pkt)) {
+        errors.push(`packet at wave ${String(waveNum)} index ${String(pi)} must be an object`);
+        continue;
       }
-      allPacketIds.add(pkt.packetId);
-      packetWaveMap.set(pkt.packetId, wave.wave);
+
+      const packetId = ownProp(pkt, 'packetId');
+      if (!isNonEmptyString(packetId)) {
+        errors.push(`packet at wave ${String(waveNum)} index ${String(pi)} must have a non-empty packetId`);
+        continue;
+      }
+
+      // Duplicate packetId check
+      if (allPacketIds.has(packetId)) {
+        errors.push(`duplicate packetId: ${packetId}`);
+      }
+      allPacketIds.add(packetId);
+      packetWaveMap.set(packetId, waveNum);
 
       // allowedFiles must be non-empty
-      if (!isStringArray(pkt.allowedFiles) || pkt.allowedFiles.length === 0) {
-        errors.push(`packet ${pkt.packetId} must have non-empty allowedFiles`);
+      const allowedFiles = ownProp(pkt, 'allowedFiles');
+      if (!isStringArray(allowedFiles) || allowedFiles.length === 0) {
+        errors.push(`packet ${packetId} must have non-empty allowedFiles`);
       } else {
-        for (const f of pkt.allowedFiles) {
+        for (const f of allowedFiles) {
           const existing = waveFiles.get(f);
           if (existing !== undefined) {
-            errors.push(`file overlap in wave ${String(wave.wave)}: "${f}" claimed by ${existing} and ${pkt.packetId}`);
+            errors.push(`file overlap in wave ${String(waveNum)}: "${f}" claimed by ${existing} and ${packetId}`);
           }
-          waveFiles.set(f, pkt.packetId);
+          waveFiles.set(f, packetId);
         }
       }
 
       // budgetMinutes validation
+      const budgetMinutes = ownProp(pkt, 'budgetMinutes');
+      const ceilingMinutes = ownProp(pkt, 'ceilingMinutes');
       if (
-        !Array.isArray(pkt.budgetMinutes) ||
-        pkt.budgetMinutes.length !== 2 ||
-        typeof pkt.budgetMinutes[0] !== 'number' ||
-        typeof pkt.budgetMinutes[1] !== 'number'
+        !Array.isArray(budgetMinutes) ||
+        budgetMinutes.length !== 2 ||
+        typeof budgetMinutes[0] !== 'number' ||
+        typeof budgetMinutes[1] !== 'number' ||
+        !Number.isFinite(budgetMinutes[0]) ||
+        !Number.isFinite(budgetMinutes[1]) ||
+        budgetMinutes[0] < 0 ||
+        budgetMinutes[1] < budgetMinutes[0]
       ) {
-        errors.push(`packet ${pkt.packetId} must have budgetMinutes as [min, max]`);
-      } else if (typeof pkt.ceilingMinutes !== 'number' || pkt.ceilingMinutes < pkt.budgetMinutes[1]) {
-        errors.push(`packet ${pkt.packetId} ceilingMinutes must be >= budgetMinutes max`);
+        errors.push(`packet ${packetId} must have budgetMinutes as [min, max]`);
+      } else if (typeof ceilingMinutes !== 'number' || !Number.isFinite(ceilingMinutes) || ceilingMinutes < budgetMinutes[1]) {
+        errors.push(`packet ${packetId} ceilingMinutes must be >= budgetMinutes max`);
       }
     }
   }
 
   // Dependency consistency: dependsOn targets must exist in an earlier wave
-  for (const wave of waves) {
-    if (!Array.isArray(wave.packets)) continue;
-    for (const pkt of wave.packets) {
-      if (!Array.isArray(pkt.dependsOn)) continue;
-      for (const dep of pkt.dependsOn) {
+  for (const wave of rawWaves) {
+    if (!isObject(wave)) continue;
+    const waveNum = ownProp(wave, 'wave');
+    const rawPackets = ownProp(wave, 'packets');
+    if (!isPositiveInt(waveNum) || !Array.isArray(rawPackets)) continue;
+    for (const pkt of rawPackets) {
+      if (!isObject(pkt)) continue;
+      const packetId = ownProp(pkt, 'packetId');
+      const dependsOn = ownProp(pkt, 'dependsOn');
+      if (!isNonEmptyString(packetId) || !Array.isArray(dependsOn)) continue;
+      for (const dep of dependsOn) {
+        if (!isNonEmptyString(dep)) {
+          errors.push(`packet ${packetId} has invalid dependency entry`);
+          continue;
+        }
         const depWave = packetWaveMap.get(dep);
         if (depWave === undefined) {
-          errors.push(`packet ${pkt.packetId} depends on unknown packet ${dep}`);
-        } else if (depWave >= wave.wave) {
-          errors.push(`packet ${pkt.packetId} depends on ${dep} which is in wave ${String(depWave)} (must be earlier than wave ${String(wave.wave)})`);
+          errors.push(`packet ${packetId} depends on unknown packet ${dep}`);
+        } else if (depWave >= waveNum) {
+          errors.push(`packet ${packetId} depends on ${dep} which is in wave ${String(depWave)} (must be earlier than wave ${String(waveNum)})`);
         }
       }
     }
@@ -287,7 +335,6 @@ export function validateRunBlueprint(blueprint: unknown): ValidationResult {
 // ---------------------------------------------------------------------------
 
 export function computeFreezeHash(blueprint: RunBlueprint): string {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { frozenHash: _, ...rest } = blueprint;
   const payload = JSON.stringify(rest);
   return createHash('sha256').update(payload).digest('hex');

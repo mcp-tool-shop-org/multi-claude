@@ -33,10 +33,11 @@ export function minimatch(file: string, pattern: string): boolean {
     }
   }
 
-  // Simple wildcard: * matches anything except /
+  // Simple wildcard: * matches anything except / (collapse consecutive * to prevent backtracking)
   const regex = new RegExp(
     '^' +
     p
+      .replace(/\*+/g, '*')
       .replace(/[.+^${}()|[\]\\]/g, '\\$&')
       .replace(/\*/g, '[^/]*')
       .replace(/\?/g, '[^/]') +

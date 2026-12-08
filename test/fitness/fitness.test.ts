@@ -88,7 +88,7 @@ describe('Metric Registry', () => {
 describe('Packet Class Budgets', () => {
 
   it('all classes have min < max', () => {
-    for (const [cls, [min, max]] of Object.entries(PACKET_CLASS_BUDGETS)) {
+    for (const [_cls, [min, max]] of Object.entries(PACKET_CLASS_BUDGETS)) {
       expect(min).toBeLessThan(max);
     }
   });

@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { computeNextAction } from '../../src/console/next-action.js';
-import type { NextAction } from '../../src/console/next-action.js';
-import type { RunModel, RunOverview, PacketNode, WorkerSession, GateStatus } from '../../src/console/run-model.js';
-import type { HookFeedResult, HookFeedSummary, HookEvent } from '../../src/console/hook-feed.js';
+import type { RunModel, RunOverview, PacketNode, WorkerSession } from '../../src/console/run-model.js';
+import type { HookFeedResult, HookEvent } from '../../src/console/hook-feed.js';
 
 // ── Factory helpers ────────────────────────────────────────────────────
 

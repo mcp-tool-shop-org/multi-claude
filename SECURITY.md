@@ -8,7 +8,9 @@
 
 ## Reporting a Vulnerability
 
-Report security issues to: 64996768+mcp-tool-shop@users.noreply.github.com
+Please report suspected security vulnerabilities privately via [GitHub Security Advisories](https://github.com/mcp-tool-shop-org/multi-claude/security/advisories/new) or email `64996768+mcp-tool-shop@users.noreply.github.com`.
+
+Do not open public GitHub issues for undisclosed security vulnerabilities.
 
 **Response timeline:**
 - Acknowledgment: within 48 hours

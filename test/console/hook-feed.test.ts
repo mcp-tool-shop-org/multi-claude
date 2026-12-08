@@ -9,7 +9,6 @@ import {
   queryPendingApprovals,
   queryPacketDecisionTrail,
 } from '../../src/console/hook-feed.js';
-import type { HookEvent } from '../../src/console/hook-feed.js';
 
 // ── Helpers ────────────────────────────────────────────────────────────
 

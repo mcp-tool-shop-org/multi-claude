@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { existsSync, unlinkSync } from 'node:fs';
-import { openTestStore, makeTestPacket } from './helpers.js';
+import { openTestStore } from './helpers.js';
 import { HandoffStore } from '../../src/handoff/store/handoff-store.js';
 import { invalidatePacketVersion } from '../../src/handoff/integrity/invalidation-engine.js';
 import { readHandoff } from '../../src/handoff/api/read-handoff.js';

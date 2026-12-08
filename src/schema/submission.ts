@@ -100,48 +100,79 @@ IF YOU ENCOUNTER AN ERROR:
 
 // ─── Validation Helpers ─────────────────────────────────────────
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
 export function validateArtifactManifest(raw: string): { manifest: ArtifactManifest } | { error: string } {
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { return { error: 'Invalid JSON in artifacts.json' }; }
 
-  const m = parsed as Record<string, unknown>;
-  if (!Array.isArray(m.files_created)) return { error: 'Missing files_created array' };
-  if (!Array.isArray(m.files_modified)) return { error: 'Missing files_modified array' };
-  if (!Array.isArray(m.files_deleted)) return { error: 'Missing files_deleted array' };
-  if (!Array.isArray(m.test_files)) return { error: 'Missing test_files array' };
+  if (!isPlainObject(parsed)) {
+    return { error: 'artifacts.json must be a JSON object' };
+  }
 
-  const totalFiles = (m.files_created as string[]).length + (m.files_modified as string[]).length;
+  const m = parsed;
+  if (!Object.hasOwn(m, 'files_created') || !isStringArray(m.files_created)) {
+    return { error: 'Missing files_created array' };
+  }
+  if (!Object.hasOwn(m, 'files_modified') || !isStringArray(m.files_modified)) {
+    return { error: 'Missing files_modified array' };
+  }
+  if (!Object.hasOwn(m, 'files_deleted') || !isStringArray(m.files_deleted)) {
+    return { error: 'Missing files_deleted array' };
+  }
+  if (!Object.hasOwn(m, 'test_files') || !isStringArray(m.test_files)) {
+    return { error: 'Missing test_files array' };
+  }
+
+  const totalFiles = m.files_created.length + m.files_modified.length;
   if (totalFiles === 0) return { error: 'No files created or modified' };
 
   return { manifest: m as unknown as ArtifactManifest };
 }
 
 export function validateWriteback(raw: string, required: boolean): { writeback: WritebackPayload } | { error: string } {
-  if (!required) {
-    try { return { writeback: JSON.parse(raw) as WritebackPayload }; } catch { return { error: 'Invalid JSON in writeback.json' }; }
-  }
-
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { return { error: 'Invalid JSON in writeback.json' }; }
 
-  const w = (parsed as Record<string, unknown>).writeback as Record<string, unknown> | undefined;
-  if (!w) return { error: 'Missing top-level "writeback" key. The JSON must be { "writeback": { ... } }' };
+  if (!required) {
+    return { writeback: parsed as unknown as WritebackPayload };
+  }
+
+  if (!isPlainObject(parsed)) {
+    return { error: 'writeback.json must be a JSON object' };
+  }
+
+  const w = Object.hasOwn(parsed, 'writeback') ? parsed.writeback : undefined;
+  if (!isPlainObject(w)) {
+    return { error: 'Missing top-level "writeback" key. The JSON must be { "writeback": { ... } }' };
+  }
 
   for (const field of ['module', 'change_type', 'summary'] as const) {
-    if (!w[field] || typeof w[field] !== 'string' || (w[field] as string).trim() === '') {
+    const val = Object.hasOwn(w, field) ? w[field] : undefined;
+    if (!val || typeof val !== 'string' || val.trim() === '') {
       return { error: `Writeback field '${field}' is empty or missing` };
     }
   }
 
-  if (!Array.isArray(w.files_touched) || w.files_touched.length === 0) {
+  const filesTouched = Object.hasOwn(w, 'files_touched') ? w.files_touched : undefined;
+  if (!Array.isArray(filesTouched) || filesTouched.length === 0 || !filesTouched.every((f) => typeof f === 'string' && f.trim() !== '')) {
     return { error: 'Writeback files_touched is empty or missing' };
   }
 
-  const prose = w.prose as Record<string, unknown> | undefined;
-  if (!prose) return { error: 'Missing writeback.prose object. Must be nested inside "writeback"' };
+  const prose = Object.hasOwn(w, 'prose') ? w.prose : undefined;
+  if (!isPlainObject(prose)) {
+    return { error: 'Missing writeback.prose object. Must be nested inside "writeback"' };
+  }
 
   for (const field of ['what_changed', 'why_changed', 'what_to_watch', 'what_affects_next'] as const) {
-    if (!prose[field] || typeof prose[field] !== 'string' || (prose[field] as string).trim() === '') {
+    const val = Object.hasOwn(prose, field) ? prose[field] : undefined;
+    if (!val || typeof val !== 'string' || val.trim() === '') {
       return { error: `Writeback prose field '${field}' is empty or missing` };
     }
   }
@@ -151,5 +182,5 @@ export function validateWriteback(raw: string, required: boolean): { writeback: 
     return { error: 'Writeback summary is too generic — describe what actually changed' };
   }
 
-  return { writeback: parsed as WritebackPayload };
+  return { writeback: parsed as unknown as WritebackPayload };
 }

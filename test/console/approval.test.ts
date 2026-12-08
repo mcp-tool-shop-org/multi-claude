@@ -9,8 +9,8 @@ import { describe, it, expect } from 'vitest';
 import { checkPromotion, computeHandoffFingerprint } from '../../src/console/promotion-check.js';
 import { checkApprovalValidity } from '../../src/console/approval-invalidation.js';
 import { renderPromotionCheck, renderApprovalStatus, renderApproveResult } from '../../src/console/approval-render.js';
-import type { RunHandoff, ContributionSummary, InterventionDigest, ReviewReadiness, OutstandingIssue, HandoffFollowUp, EvidenceReference, HandoffVerdict } from '../../src/types/handoff.js';
-import type { ApprovalRecord, ApprovalBinding } from '../../src/types/approval.js';
+import type { RunHandoff, ContributionSummary, ReviewReadiness } from '../../src/types/handoff.js';
+import type { ApprovalRecord } from '../../src/types/approval.js';
 
 // ── Test helpers ────────────────────────────────────────────────────
 

@@ -11,7 +11,7 @@ import { classifyScenario } from '../../src/console/recovery-catalog.js';
 import { renderRecovery } from '../../src/console/recovery-render.js';
 import { computeAllActions } from '../../src/console/action-availability.js';
 import type { RunModel, RunOverview, PacketNode, WorkerSession, GateStatus } from '../../src/console/run-model.js';
-import type { HookFeedResult, HookEvent, HookFeedSummary } from '../../src/console/hook-feed.js';
+import type { HookFeedResult, HookEvent } from '../../src/console/hook-feed.js';
 import type { RecoveryPlan, RecoveryResult } from '../../src/types/recovery.js';
 
 // ── Factory helpers ─────────────────────────────────────────────────

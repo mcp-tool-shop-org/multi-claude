@@ -34,7 +34,6 @@ import { bridgeExecutionPacket } from '../../src/handoff/bridge/execution-to-han
 import { claimQueueItem, escalateClaim } from '../../src/handoff/supervisor/supervisor-actions.js';
 import {
   resolveLane,
-  resolveDefaultTarget,
   createInitialRoute,
   rerouteItem,
   assignTarget,
@@ -42,7 +41,6 @@ import {
   applyActionRouting,
   applyEscalationRouting,
   interruptStaleRoutes,
-  resurfaceDeferredRoutes,
 } from '../../src/handoff/routing/routing-actions.js';
 import { routedInspect } from '../../src/handoff/api/routing-api.js';
 import type { HandoffId } from '../../src/handoff/schema/packet.js';

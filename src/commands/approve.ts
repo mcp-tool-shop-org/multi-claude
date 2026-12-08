@@ -3,7 +3,7 @@ import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { generateId, nowISO } from '../lib/ids.js';
 import { isFeatureTerminal } from '../lib/transitions.js';
-import type { McfResult, ApprovalScopeType, ApprovalType, ApprovalDecision } from '../types/common.js';
+import type { McfResult, ApprovalScopeType, ApprovalType, ApprovalDecision, FeatureStatus } from '../types/common.js';
 
 const VALID_SCOPE_TYPE_COMBOS: Record<string, string[]> = {
   feature: ['feature_approval', 'merge_approval'],
@@ -49,7 +49,7 @@ export function runApprove(
     if (scopeType === 'feature') {
       const feature = db.prepare('SELECT status FROM features WHERE feature_id = ?').get(scopeId) as { status: string } | undefined;
       if (!feature) return mcfError('multi-claude approve', ERR.SCOPE_NOT_FOUND, `Feature '${scopeId}' not found`, { scope_id: scopeId });
-      if (isFeatureTerminal(feature.status as any)) {
+      if (isFeatureTerminal(feature.status as FeatureStatus)) {
         return mcfError('multi-claude approve', ERR.TERMINAL_STATE, `Feature '${scopeId}' is in terminal state '${feature.status}'`, { scope_id: scopeId, status: feature.status });
       }
     } else if (scopeType === 'packet' || scopeType === 'packet_graph') {

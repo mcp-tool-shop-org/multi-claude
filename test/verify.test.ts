@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { runInit } from '../src/commands/init.js';
 import { runFeatureCreate, runFeatureApprove } from '../src/commands/feature.js';
-import { runPacketCreate, runPacketReady, type PacketDef } from '../src/commands/packet.js';
+import { runPacketCreate, runPacketReady } from '../src/commands/packet.js';
 import { runClaim, runProgress } from '../src/commands/claim.js';
 import { runSubmit } from '../src/commands/submit.js';
 import { runVerify } from '../src/commands/verify.js';

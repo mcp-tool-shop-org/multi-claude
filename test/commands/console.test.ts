@@ -24,7 +24,6 @@ import {
   renderFitnessAndEvidence,
 } from '../../src/console/render.js';
 import { computeNextAction } from '../../src/console/next-action.js';
-import type { NextAction } from '../../src/console/next-action.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = join(__dirname, '..', '..', 'src', 'db', 'schema.sql');
@@ -140,7 +139,7 @@ function seedWorker(
   `).run(workerId, runId, packetId, wave, status, startedAt, completedAt, attemptNumber, error);
 }
 
-function seedHookDecision(
+function _seedHookDecision(
   db: Database.Database,
   id: string,
   featureId: string,
@@ -478,7 +477,7 @@ describe('console command pipeline', () => {
     seedPacket(db, 'p-1', 'f-1');
     seedApproval(db, 'a-1', 'feature', 'f-1', 'feature_approval', 'approved', 'mike');
 
-    const runModel = queryRunModelWithDb(db, 'r-1')!;
+    const _runModel = queryRunModelWithDb(db, 'r-1')!;
     // runModel is null because we didn't seed a run, but we can test gates directly
     const gates = db.prepare(`
       SELECT approval_type, scope_type, scope_id, decision, actor, created_at

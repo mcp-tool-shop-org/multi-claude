@@ -23,12 +23,13 @@ export function estimateTokens(text: string): number {
  * Preserves complete lines where possible.
  */
 export function truncateToTokenBudget(text: string, tokenBudget: number): TruncationResult {
+  const safeBudget = Number.isFinite(tokenBudget) ? Math.max(0, tokenBudget) : 0;
   const originalLength = estimateTokens(text);
-  if (originalLength <= tokenBudget) {
+  if (originalLength <= safeBudget) {
     return { text, truncated: false, originalLength };
   }
 
-  const charBudget = tokenBudget * 4;
+  const charBudget = safeBudget * 4;
   const lines = text.split('\n');
   const kept: string[] = [];
   let chars = 0;
@@ -52,11 +53,13 @@ export function allocateBudget<K extends string>(
   weights: Record<K, number>,
 ): Map<K, number> {
   const entries = Object.entries(weights) as Array<[K, number]>;
-  const totalWeight = entries.reduce((a, [, w]) => a + w, 0);
+  const safeBudget = Number.isFinite(totalBudget) ? Math.max(0, totalBudget) : 0;
+  const totalWeight = entries.reduce((a, [, w]) => a + (Number.isFinite(w) && w > 0 ? w : 0), 0);
   const result = new Map<K, number>();
 
   for (const [key, weight] of entries) {
-    result.set(key, Math.floor(totalBudget * (weight / totalWeight)));
+    const safeWeight = Number.isFinite(weight) && weight > 0 ? weight : 0;
+    result.set(key, totalWeight > 0 ? Math.floor(safeBudget * (safeWeight / totalWeight)) : 0);
   }
 
   return result;
