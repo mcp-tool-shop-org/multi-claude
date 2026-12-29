@@ -1,11 +1,11 @@
 /**
  * ActionDialog — Shared modal shell for operator action dialogs.
  *
- * Renders as an overlay with card styling. All action-specific
- * dialogs compose this for consistent look and behavior.
+ * Uses native HTML <dialog> with showModal()/close() for top-layer focus
+ * trapping, focus restoration, Escape cancellation, and form semantics.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
 interface ActionDialogProps {
   title: string;
@@ -13,6 +13,7 @@ interface ActionDialogProps {
   onClose: () => void;
   onSubmit: () => void;
   submitting: boolean;
+  submitDisabled?: boolean;
   error?: string | null;
   children: React.ReactNode;
   submitLabel?: string;
@@ -25,58 +26,105 @@ export function ActionDialog({
   onClose,
   onSubmit,
   submitting,
+  submitDisabled = false,
   error,
   children,
   submitLabel = 'Confirm',
-  submitColor = 'bg-blue-600 hover:bg-blue-500',
+  submitColor = 'bg-blue-600 hover:bg-action-blue',
 }: ActionDialogProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (open) dialogRef.current?.focus();
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (open) {
+      if (!dialog.open) {
+        previousFocusRef.current = document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    }
   }, [open]);
 
-  if (!open) return null;
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    return () => {
+      if (dialog?.open) {
+        dialog.close();
+      }
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="card w-96 max-w-[90vw] shadow-xl border border-surface-600"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') onClose();
-        }}
-      >
-        <h3 className="text-sm font-medium text-gray-200 mb-3">{title}</h3>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      className="action-dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!submitting) onClose();
+      }}
+    >
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!submitting && !submitDisabled) onSubmit();
+          }}
+          className="card w-96 max-w-[90vw] shadow-xl border border-control-border"
+        >
+          <h3 id={titleId} className="text-sm font-medium text-gray-200 mb-3">
+            {title}
+          </h3>
 
-        <div className="space-y-3">
-          {children}
-        </div>
-
-        {error && (
-          <div className="mt-3 text-xs text-red-400 bg-red-900/20 rounded px-2 py-1">
-            {error}
+          <div className="space-y-3">
+            {children}
           </div>
-        )}
 
-        <div className="flex justify-end gap-2 mt-4">
-          <button
-            onClick={onClose}
-            disabled={submitting}
-            className="px-3 py-1.5 text-xs text-gray-400 hover:text-gray-200 rounded border border-surface-600"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={onSubmit}
-            disabled={submitting}
-            className={`px-3 py-1.5 text-xs text-white rounded ${submitColor} disabled:opacity-50`}
-          >
-            {submitting ? 'Submitting...' : submitLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+          {error && (
+            <div
+              role="alert"
+              className="mt-3 text-xs text-red-300 bg-red-900/30 border border-red-800/60 rounded px-2 py-1"
+            >
+              {error}
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2 mt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={submitting}
+              className="btn-outline"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || submitDisabled}
+              className={`px-3 py-1.5 min-h-[24px] min-w-[24px] text-xs text-white rounded ${submitColor} disabled:opacity-50 disabled:cursor-not-allowed`}
+            >
+              {submitting ? 'Submitting...' : submitLabel}
+            </button>
+          </div>
+        </form>
+      )}
+    </dialog>
   );
 }

@@ -1,5 +1,8 @@
 /**
  * ActionToast — Inline feedback for completed operator actions.
+ *
+ * Keeps persistent polite (status) and assertive (alert) live-region wrappers
+ * mounted so screen readers reliably announce dynamic action outcomes.
  */
 
 import { useEffect } from 'react';
@@ -19,20 +22,40 @@ export function ActionToast({ result, error, onDismiss }: ActionToastProps) {
     }
   }, [result, error, onDismiss]);
 
-  if (!result && !error) return null;
-
-  const isSuccess = result?.ok;
-  const message = isSuccess
-    ? `${result!.action} succeeded on ${result!.queueItemId.slice(0, 8)}`
-    : error ?? result?.error?.message ?? 'Action failed';
+  const hasToast = Boolean(result || error);
+  const isSuccess = Boolean(result?.ok && !error);
+  const message = !hasToast
+    ? ''
+    : isSuccess
+      ? `${result!.action} succeeded on ${result!.queueItemId.slice(0, 8)}`
+      : error ?? result?.error?.message ?? 'Action failed';
 
   return (
-    <div className={`fixed bottom-4 right-4 z-50 px-4 py-2 rounded text-xs shadow-lg border ${
-      isSuccess
-        ? 'bg-green-900/80 border-green-700 text-green-200'
-        : 'bg-red-900/80 border-red-700 text-red-200'
-    }`}>
-      {message}
-    </div>
+    <>
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="fixed bottom-4 right-4 z-50"
+      >
+        {hasToast && isSuccess && (
+          <div className="px-4 py-2 rounded text-xs shadow-lg border bg-green-900/90 border-green-700 text-green-100">
+            {message}
+          </div>
+        )}
+      </div>
+      <div
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        className="fixed bottom-4 right-4 z-50"
+      >
+        {hasToast && !isSuccess && (
+          <div className="px-4 py-2 rounded text-xs shadow-lg border bg-red-900/90 border-red-700 text-red-100">
+            {message}
+          </div>
+        )}
+      </div>
+    </>
   );
 }

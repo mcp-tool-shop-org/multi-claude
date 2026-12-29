@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { getAuthHeaders } from '../lib/api/auth';
 
 interface ApiState<T> {
   data: T | null;
@@ -7,35 +8,94 @@ interface ApiState<T> {
   refetch: () => void;
 }
 
+function isAbortError(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && 'name' in err && (err as { name: string }).name === 'AbortError';
+}
+
 export function useApi<T>(url: string, refreshMs = 5000): ApiState<T> {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchData = useCallback(async () => {
+  const abortRef = useRef<AbortController | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+
+  const clearScheduledPoll = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const runFetch = useCallback(async (scheduleNext: boolean) => {
+    clearScheduledPoll();
+    abortRef.current?.abort();
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const requestId = ++requestIdRef.current;
+
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: getAuthHeaders(),
+      });
       if (!res.ok) {
         const body = await res.text();
         throw new Error(`${res.status}: ${body}`);
       }
       const json = await res.json();
-      setData(json);
-      setError(null);
+      if (mountedRef.current && requestId === requestIdRef.current) {
+        setData(json);
+        setError(null);
+      }
     } catch (err) {
-      setError(String(err));
+      if (isAbortError(err)) return;
+      if (mountedRef.current && requestId === requestIdRef.current) {
+        setError(String(err));
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current && requestId === requestIdRef.current) {
+        setLoading(false);
+        if (scheduleNext && refreshMs > 0 && document.visibilityState !== 'hidden') {
+          timerRef.current = setTimeout(() => {
+            void runFetch(true);
+          }, refreshMs);
+        }
+      }
     }
-  }, [url]);
+  }, [url, refreshMs, clearScheduledPoll]);
+
+  const refetch = useCallback(() => {
+    void runFetch(true);
+  }, [runFetch]);
 
   useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, refreshMs);
-    return () => clearInterval(interval);
-  }, [fetchData, refreshMs]);
+    mountedRef.current = true;
+    void runFetch(true);
 
-  return { data, loading, error, refetch: fetchData };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        clearScheduledPoll();
+        abortRef.current?.abort();
+      } else {
+        void runFetch(true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      mountedRef.current = false;
+      clearScheduledPoll();
+      abortRef.current?.abort();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [runFetch, clearScheduledPoll]);
+
+  return { data, loading, error, refetch };
 }
 
 /** Format an ISO timestamp as relative time */

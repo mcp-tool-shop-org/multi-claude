@@ -16,6 +16,18 @@
   ::-webkit-scrollbar-thumb {
     @apply bg-surface-600 rounded-full;
   }
+
+  dialog.action-dialog {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    max-width: 90vw;
+    overflow: visible;
+  }
+
+  dialog.action-dialog::backdrop {
+    background-color: rgb(0 0 0 / 0.6);
+  }
 }
 
 @layer components {
@@ -42,5 +54,23 @@
   }
   .badge-gray {
     @apply bg-gray-800/40 text-gray-400 border border-gray-700/50;
+  }
+  .control-input {
+    @apply w-full bg-surface-900 border border-control-border rounded px-2 py-1.5 text-xs text-gray-200 placeholder-muted focus:outline-none focus:ring-2 focus:ring-blue-500;
+  }
+  .control-select {
+    @apply bg-surface-800 border border-control-border rounded px-2 py-1 min-h-[24px] text-xs text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500;
+  }
+  .btn-outline {
+    @apply px-3 py-1.5 min-h-[24px] min-w-[24px] text-xs text-gray-300 hover:text-white rounded border border-control-border hover:bg-surface-700 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .progress-track {
+    @apply w-full bg-surface-900 border border-control-border rounded-full h-2 mt-1 overflow-hidden;
+  }
+  .target-min {
+    @apply min-h-[24px] min-w-[24px] inline-flex items-center px-1.5 py-1;
+  }
+  .skip-link {
+    @apply sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded focus:bg-action-blue focus:text-white focus:text-xs focus:font-medium focus:outline-none focus:ring-2 focus:ring-white;
   }
 }

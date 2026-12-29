@@ -91,6 +91,12 @@ jobs:
           retention-days: 3
           overwrite: true
       - run: npm run build
+      - name: Audit site dependencies
+        if: matrix.node-version == 22
+        run: npm --prefix site audit --audit-level=moderate
+      - name: Audit control-plane-monitor dependencies
+        if: matrix.node-version == 22
+        run: npm --prefix apps/control-plane-monitor audit --audit-level=moderate
 
   codecov:
     # Uploads what the test job saved, from a job of its own, so the OIDC
