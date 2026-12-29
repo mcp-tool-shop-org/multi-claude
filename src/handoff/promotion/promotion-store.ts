@@ -6,6 +6,14 @@
 
 import type Database from 'better-sqlite3';
 import { migratePromotionSchema } from './promotion-sql.js';
+import {
+  isArrayOf,
+  isNumber,
+  isPlainObject,
+  isString,
+  isStringArray,
+  parseJson,
+} from '../../lib/json-parse.js';
 import type {
   PromotionRecord,
   PromotionStatus,
@@ -15,6 +23,26 @@ import type {
   ComparisonMetrics,
   ComparisonDiff,
 } from './types.js';
+
+function isTrialScope(v: unknown): v is TrialScope {
+  return isPlainObject(v) && isString(v.kind);
+}
+
+function isComparisonMetrics(v: unknown): v is ComparisonMetrics {
+  return (
+    isPlainObject(v) &&
+    isNumber(v.totalOutcomes) &&
+    isNumber(v.closedOutcomes) &&
+    isNumber(v.cleanRate) &&
+    isNumber(v.churnRate) &&
+    isNumber(v.recoveryRate) &&
+    isNumber(v.interventionRate)
+  );
+}
+
+function isComparisonDiff(v: unknown): v is ComparisonDiff {
+  return isPlainObject(v) && isString(v.metric) && isString(v.direction);
+}
 
 interface PromotionRow {
   promotion_id: string;
@@ -61,13 +89,15 @@ interface ComparisonRow {
 function mapPromotionRow(row: PromotionRow): PromotionRecord {
   return {
     promotionId: row.promotion_id,
-    proposalIds: JSON.parse(row.proposal_ids) as string[],
+    proposalIds: parseJson(row.proposal_ids, isStringArray, 'promotion_records.proposal_ids'),
     sourceCalibrationReportId: row.source_calibration_report_id,
     candidatePolicySetId: row.candidate_policy_set_id,
     baselinePolicySetId: row.baseline_policy_set_id,
     scope: row.scope,
     status: row.status as PromotionStatus,
-    trialScope: row.trial_scope ? JSON.parse(row.trial_scope) as TrialScope : null,
+    trialScope: row.trial_scope
+      ? parseJson(row.trial_scope, isTrialScope, 'promotion_records.trial_scope')
+      : null,
     createdAt: row.created_at,
     trialStartedAt: row.trial_started_at,
     trialEndedAt: row.trial_ended_at,
@@ -97,9 +127,9 @@ function mapComparisonRow(row: ComparisonRow): TrialComparison {
     baselinePolicySetId: row.baseline_policy_set_id,
     windowFrom: row.window_from,
     windowTo: row.window_to,
-    candidateMetrics: JSON.parse(row.candidate_metrics) as ComparisonMetrics,
-    baselineMetrics: JSON.parse(row.baseline_metrics) as ComparisonMetrics,
-    diffs: JSON.parse(row.diffs) as ComparisonDiff[],
+    candidateMetrics: parseJson(row.candidate_metrics, isComparisonMetrics, 'promotion_comparisons.candidate_metrics'),
+    baselineMetrics: parseJson(row.baseline_metrics, isComparisonMetrics, 'promotion_comparisons.baseline_metrics'),
+    diffs: parseJson(row.diffs, isArrayOf(isComparisonDiff), 'promotion_comparisons.diffs'),
     verdict: row.verdict as TrialComparison['verdict'],
     verdictReason: row.verdict_reason,
     createdAt: row.created_at,
@@ -210,6 +240,12 @@ export class PromotionStore {
     return (this.db.prepare(
       'SELECT * FROM promotion_events WHERE promotion_id = ? ORDER BY created_at ASC',
     ).all(promotionId) as EventRow[]).map(mapEventRow);
+  }
+
+  getRecentEvents(limit: number): PromotionEvent[] {
+    return (this.db.prepare(
+      'SELECT * FROM promotion_events ORDER BY created_at DESC LIMIT ?',
+    ).all(limit) as EventRow[]).map(mapEventRow);
   }
 
   // ── Comparisons ─────────────────────────────────────────────────

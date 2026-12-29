@@ -27,6 +27,8 @@ const INTERVENTION_SCHEMA = `
     ON intervention_health_snapshots(lane);
   CREATE INDEX IF NOT EXISTS idx_intervention_snapshots_state
     ON intervention_health_snapshots(health_state);
+  CREATE INDEX IF NOT EXISTS idx_intervention_snapshots_lane_created
+    ON intervention_health_snapshots(lane, created_at DESC);
 
   CREATE TABLE IF NOT EXISTS intervention_actions (
     intervention_id TEXT PRIMARY KEY,

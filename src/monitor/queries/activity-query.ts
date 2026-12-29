@@ -108,23 +108,20 @@ export function queryActivity(
     }
   }
 
-  // Promotion events
+  // Promotion events (single bounded query instead of per-promotion N+1 loop)
   if (!filters?.source || filters.source === 'promotion') {
-    const promotions = stores.promotionStore.listPromotions({ limit: 10 });
-    for (const promo of promotions) {
-      const promoEvents = stores.promotionStore.getEvents(promo.promotionId);
-      for (const e of promoEvents) {
-        events.push({
-          id: `promo-${promo.promotionId}-${e.kind}-${e.createdAt}`,
-          timestamp: e.createdAt,
-          source: 'promotion',
-          kind: e.kind,
-          lane: null,
-          queueItemId: null,
-          actor: e.actor,
-          detail: `${e.kind}: ${e.reason}`,
-        });
-      }
+    const promoEvents = stores.promotionStore.getRecentEvents(limit * 2);
+    for (const e of promoEvents) {
+      events.push({
+        id: `promo-${e.promotionId}-${e.kind}-${e.createdAt}`,
+        timestamp: e.createdAt,
+        source: 'promotion',
+        kind: e.kind,
+        lane: null,
+        queueItemId: null,
+        actor: e.actor,
+        detail: `${e.kind}: ${e.reason}`,
+      });
     }
   }
 

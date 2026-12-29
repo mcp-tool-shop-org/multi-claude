@@ -12,6 +12,7 @@
 import type Database from 'better-sqlite3';
 import type { DeriveHandoffInput } from '../derive/derive-handoff-packet.js';
 import type { HandoffInstructionLayer, HandoffLane } from '../schema/packet.js';
+import { isStringArray, isStringRecord, parseJsonOrDefault } from '../../lib/json-parse.js';
 import type { DecisionSource, RejectionSource } from '../derive/derive-decisions.js';
 import type { OpenLoopSource } from '../derive/derive-open-loops.js';
 import type { ArtifactRefSource } from '../derive/derive-artifact-refs.js';
@@ -294,11 +295,9 @@ function mapRoleToLane(role: string): HandoffLane {
 // ── Safe parsers ─────────────────────────────────────────────────────
 
 function safeParseArray(json: string | null): string[] {
-  if (!json) return [];
-  try { return JSON.parse(json) as string[]; } catch { return []; }
+  return parseJsonOrDefault(json, isStringArray, []);
 }
 
 function safeParseRecord(json: string | null): Record<string, string> {
-  if (!json) return {};
-  try { return JSON.parse(json) as Record<string, string>; } catch { return {}; }
+  return parseJsonOrDefault(json, isStringRecord, {});
 }

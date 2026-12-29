@@ -29,6 +29,40 @@ const HOOK_DECISIONS_FALLBACK_DDL = `
   CREATE INDEX IF NOT EXISTS idx_hook_decisions_feature ON hook_decisions(feature_id);
 `;
 
+interface HookDecisionRow {
+  id: string;
+  timestamp: string;
+  event: string;
+  event_entity_id: string;
+  feature_id: string;
+  conditions_json: string;
+  rule_matched: string | null;
+  action: string | null;
+  packets_json: string;
+  mode: string;
+  operator_decision: string;
+  executed: number;
+  reason: string | null;
+}
+
+function rowToDecisionLog(row: HookDecisionRow): HookDecisionLog {
+  return {
+    id: row.id,
+    timestamp: row.timestamp,
+    event: row.event,
+    eventEntityId: row.event_entity_id,
+    featureId: row.feature_id,
+    conditionsJson: row.conditions_json,
+    ruleMatched: row.rule_matched ?? null,
+    action: row.action ?? null,
+    packetsJson: row.packets_json,
+    mode: row.mode as HookDecisionLog['mode'],
+    operatorDecision: row.operator_decision as HookDecisionLog['operatorDecision'],
+    executed: row.executed === 1,
+    reason: row.reason ?? null,
+  };
+}
+
 const initializedHookDbs = new WeakSet<Database.Database>();
 
 function ensureHookDecisionsTable(db: Database.Database): void {
@@ -92,8 +126,9 @@ export function processHookEvent(
     } finally {
       db.close();
     }
-  } catch {
-    // Log persistence failure should not crash the hook engine
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[multi-claude hooks] Failed to persist decision '${log.id}' in '${dbPath}': ${msg}`);
   }
 
   return { decision: result?.decision ?? null, log };
@@ -127,13 +162,16 @@ export function getRecentDecisions(dbPath: string, limit: number = 20): HookDeci
     try {
       ensureHookDecisionsTable(db);
 
-      return db.prepare(`
+      const rows = db.prepare(`
         SELECT * FROM hook_decisions ORDER BY timestamp DESC LIMIT ?
-      `).all(limit) as HookDecisionLog[];
+      `).all(limit) as HookDecisionRow[];
+      return rows.map(rowToDecisionLog);
     } finally {
       db.close();
     }
-  } catch {
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[multi-claude hooks] Failed to read recent decisions from '${dbPath}': ${msg}`);
     return [];
   }
 }
@@ -143,13 +181,16 @@ export function resolveDecision(dbPath: string, decisionId: string, resolution: 
   try {
     const db = openDb(dbPath);
     try {
-      db.prepare(`UPDATE hook_decisions SET operator_decision = ?, executed = ? WHERE id = ?`)
+      ensureHookDecisionsTable(db);
+      const res = db.prepare(`UPDATE hook_decisions SET operator_decision = ?, executed = ? WHERE id = ?`)
         .run(resolution, resolution === 'confirmed' ? 1 : 0, decisionId);
-      return true;
+      return res.changes > 0;
     } finally {
       db.close();
     }
-  } catch {
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[multi-claude hooks] Failed to resolve decision '${decisionId}' in '${dbPath}': ${msg}`);
     return false;
   }
 }

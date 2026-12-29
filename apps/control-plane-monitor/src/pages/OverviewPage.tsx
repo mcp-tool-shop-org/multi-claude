@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useApi, timeAgo } from '../hooks/useApi';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { StatusDot, HealthBadge } from '../components/StatusDot';
 import type { OverviewSnapshot, ActivityEvent } from '../lib/types';
 
@@ -27,6 +28,7 @@ function SourceBadge({ source }: { source: string }) {
 }
 
 export function OverviewPage() {
+  useDocumentTitle('Overview - Control Plane Monitor');
   const { data, loading, error } = useApi<OverviewSnapshot>('/api/overview');
 
   if (loading) {
@@ -104,7 +106,7 @@ export function OverviewPage() {
       {/* Active policy + trials */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="card">
-          <h3 className="text-xs text-muted uppercase tracking-wider mb-2">Active Policy</h3>
+          <h2 className="text-xs text-muted uppercase tracking-wider mb-2">Active Policy</h2>
           {activePolicy.policySetId ? (
             <div className="space-y-1 text-sm">
               <div><span className="text-muted">ID:</span> <span className="text-gray-200 font-mono text-xs">{activePolicy.policySetId}</span></div>
@@ -118,7 +120,7 @@ export function OverviewPage() {
           )}
         </div>
         <div className="card">
-          <h3 className="text-xs text-muted uppercase tracking-wider mb-2">Active Trials</h3>
+          <h2 className="text-xs text-muted uppercase tracking-wider mb-2">Active Trials</h2>
           {activeTrials.length === 0 ? (
             <div className="text-sm text-muted">No active trials</div>
           ) : (

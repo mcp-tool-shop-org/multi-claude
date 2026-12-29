@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
     paths:
       - 'src/**'
       - 'test/**'
@@ -10,11 +11,10 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.json'
+      - 'eslint.config.js'
       - '.github/workflows/**'
       - 'atlas/**'
-      - 'site/package.json'
-      - 'site/package-lock.json'
-      - 'site/astro.config.mjs'
+      - 'site/**'
       # Codecov reads its status and comment settings from this file.
       - 'codecov.yml'
   # `ci (20)` and `ci (22)` are REQUIRED status checks on main, but no workflow
@@ -31,15 +31,15 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     strategy:
@@ -57,6 +57,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/control-plane-monitor/package-lock.json
       # Atlas requires Node 22 or later, so the check runs on the Node 22 cell only.
       - name: Atlas check
         if: matrix.node-version == 22
@@ -91,15 +94,38 @@ jobs:
           retention-days: 3
           overwrite: true
       - run: npm run build
+      - name: Install and build control-plane-monitor
+        if: matrix.node-version == 22
+        run: |
+          npm --prefix apps/control-plane-monitor ci
+          npm --prefix apps/control-plane-monitor run build
       - name: Audit root dependencies
         if: matrix.node-version == 22
         run: npm audit --audit-level=moderate
-      - name: Audit site dependencies
-        if: matrix.node-version == 22
-        run: npm --prefix site audit --audit-level=moderate
       - name: Audit control-plane-monitor dependencies
         if: matrix.node-version == 22
         run: npm --prefix apps/control-plane-monitor audit --audit-level=moderate
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Install and build site
+        run: |
+          npm --prefix site ci
+          npm --prefix site run build
+      - name: Audit site dependencies
+        run: npm --prefix site audit --audit-level=moderate
 
   codecov:
     # Uploads what the test job saved, from a job of its own, so the OIDC

@@ -240,6 +240,80 @@ describe('multi-claude submit', () => {
       db.close();
     }
   });
+
+  it('rejects leading-hyphen baseCommit and nonexistent worktree fail-closed with WORKTREE_FAILED (161e35a7/cb837208)', () => {
+    seedAndClaim(dbPath);
+    const missingWt = join(dir, 'missing-worktree');
+    const badWtRes = runSubmit(
+      dbPath, 'anchor-propagation--contract-types', 'builder-1',
+      VALID_ARTIFACTS, VALID_WRITEBACK, true, 'done',
+      undefined, undefined, undefined, undefined, undefined,
+      missingWt,
+    );
+    expect(badWtRes.ok).toBe(false);
+    if (!badWtRes.ok) {
+      expect(badWtRes.error_code).toBe('WORKTREE_FAILED');
+    }
+
+    const optInjRes = runSubmit(
+      dbPath, 'anchor-propagation--contract-types', 'builder-1',
+      VALID_ARTIFACTS, VALID_WRITEBACK, true, 'done',
+      undefined, undefined, undefined, undefined, undefined,
+      dir, '--output=/tmp/evil',
+    );
+    expect(optInjRes.ok).toBe(false);
+    if (!optInjRes.ok) {
+      expect(optInjRes.error_code).toBe('WORKTREE_FAILED');
+      expect(optInjRes.message).toContain('Invalid base commit reference');
+    }
+  });
+
+  it('catches undeclared src/target/auth.ts via precomputedDiff and preserves shared DB handle (340ff368)', () => {
+    seedAndClaim(dbPath);
+    const sharedDb = openDb(dbPath);
+    try {
+      const bypassRes = runSubmit(
+        dbPath, 'anchor-propagation--contract-types', 'builder-1',
+        VALID_ARTIFACTS, VALID_WRITEBACK, true, 'done',
+        undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined,
+        {
+          db: sharedDb,
+          precomputedDiff: {
+            created: ['packages/domain/src/anchor.ts', 'src/target/auth.ts'],
+            modified: [],
+            deleted: [],
+          },
+        },
+      );
+      expect(bypassRes.ok).toBe(false);
+      if (!bypassRes.ok) {
+        expect(bypassRes.error_code).toBe('SCOPE_VIOLATION');
+        expect(bypassRes.message).toContain('src/target/auth.ts');
+      }
+      // Shared DB must still be open for caller
+      expect(sharedDb.open).toBe(true);
+
+      const okRes = runSubmit(
+        dbPath, 'anchor-propagation--contract-types', 'builder-1',
+        VALID_ARTIFACTS, VALID_WRITEBACK, true, 'done',
+        undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined,
+        {
+          db: sharedDb,
+          precomputedDiff: {
+            created: ['packages/domain/src/anchor.ts', 'dist/bundle.js'],
+            modified: [],
+            deleted: [],
+          },
+        },
+      );
+      expect(okRes.ok).toBe(true);
+      expect(sharedDb.open).toBe(true);
+    } finally {
+      sharedDb.close();
+    }
+  });
 });
 
 describe('multi-claude render', () => {

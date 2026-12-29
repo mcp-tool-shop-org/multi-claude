@@ -1,8 +1,10 @@
 import { useApi, timeAgo } from '../hooks/useApi';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { StatusDot, HealthBadge } from '../components/StatusDot';
 import type { LaneHealthView, ActivityEvent } from '../lib/types';
 
 export function LanesPage() {
+  useDocumentTitle('Lanes - Control Plane Monitor');
   const { data, loading, error } = useApi<LaneHealthView[]>('/api/lanes');
 
   if (loading) {
@@ -47,7 +49,7 @@ function LaneCard({ lane }: { lane: LaneHealthView }) {
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3 mb-3">
         <StatusDot state={lane.healthState} />
-        <span className="text-sm font-medium text-gray-200">{lane.lane}</span>
+        <h3 className="text-sm font-medium text-gray-200">{lane.lane}</h3>
         <HealthBadge state={lane.healthState} />
         {lane.breachCodes.length > 0 && (
           <span className="flex flex-wrap gap-1 ml-2">

@@ -13,6 +13,7 @@
 import { Command } from 'commander';
 import { readFileSync } from 'fs';
 import { openDb } from '../../db/connection.js';
+import { isPlainObject, parseJson } from '../../lib/json-parse.js';
 import { PolicyStore } from '../policy/policy-store.js';
 import { FlowStore } from '../flow/flow-store.js';
 import { RoutingStore } from '../routing/routing-store.js';
@@ -53,9 +54,13 @@ function migrateAll(db: ReturnType<typeof openDb>): {
   return { policyStore, flowStore, routingStore, supervisorStore, queueStore, interventionStore };
 }
 
+function isPolicyContent(v: unknown): v is PolicyContent {
+  return isPlainObject(v) && isPlainObject(v.laneCaps);
+}
+
 function loadContentFile(filePath: string): PolicyContent {
   const raw = readFileSync(filePath, 'utf-8');
-  return JSON.parse(raw) as PolicyContent;
+  return parseJson(raw, isPolicyContent, filePath);
 }
 
 // ── List ─────────────────────────────────────────────────────────────

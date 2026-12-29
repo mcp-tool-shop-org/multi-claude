@@ -81,7 +81,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "control-plane-monitor",
-      "qualifyingSourceCommits": 0,
+      "qualifyingSourceCommits": 1,
       "rebaseline": null
     },
     {
@@ -181,7 +181,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "test",
-      "qualifyingSourceCommits": 0,
+      "qualifyingSourceCommits": 1,
       "rebaseline": null
     }
   ],
@@ -189,9 +189,19 @@
     "definition": "commits is how many commits in the window touch the file, including merges and commits dropped from coupling. lines is added plus deleted in those commits.",
     "files": [
       {
-        "commits": 12,
-        "lines": 282,
+        "commits": 2,
+        "lines": 53,
+        "path": ".github/dependabot.yml"
+      },
+      {
+        "commits": 14,
+        "lines": 297,
         "path": ".github/workflows/ci.yml"
+      },
+      {
+        "commits": 1,
+        "lines": 9,
+        "path": ".github/workflows/pages.yml"
       },
       {
         "commits": 1,
@@ -200,12 +210,137 @@
       },
       {
         "commits": 1,
+        "lines": 55,
+        "path": "CONTRIBUTING.md"
+      },
+      {
+        "commits": 2,
+        "lines": 3,
+        "path": "README.md"
+      },
+      {
+        "commits": 2,
+        "lines": 21,
+        "path": "SECURITY.md"
+      },
+      {
+        "commits": 1,
         "lines": 315,
         "path": "apps/control-plane-monitor/package-lock.json"
       },
       {
-        "commits": 8,
-        "lines": 273,
+        "commits": 1,
+        "lines": 17,
+        "path": "apps/control-plane-monitor/src/components/Layout.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 134,
+        "path": "apps/control-plane-monitor/src/components/actions/ActionDialog.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 40,
+        "path": "apps/control-plane-monitor/src/components/actions/ActionPanel.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 49,
+        "path": "apps/control-plane-monitor/src/components/actions/ActionToast.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 91,
+        "path": "apps/control-plane-monitor/src/components/actions/ActionTooltip.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 48,
+        "path": "apps/control-plane-monitor/src/components/actions/DecisionDialog.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 104,
+        "path": "apps/control-plane-monitor/src/components/actions/DecisionWorkbench.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 74,
+        "path": "apps/control-plane-monitor/src/components/actions/DeferDialog.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 55,
+        "path": "apps/control-plane-monitor/src/components/actions/EscalateDialog.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 7,
+        "path": "apps/control-plane-monitor/src/components/actions/QueueActionMenu.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 29,
+        "path": "apps/control-plane-monitor/src/components/actions/ReleaseDialog.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 29,
+        "path": "apps/control-plane-monitor/src/components/actions/RequeueDialog.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 86,
+        "path": "apps/control-plane-monitor/src/hooks/useApi.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 30,
+        "path": "apps/control-plane-monitor/src/index.css"
+      },
+      {
+        "commits": 1,
+        "lines": 62,
+        "path": "apps/control-plane-monitor/src/lib/api/auth.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 11,
+        "path": "apps/control-plane-monitor/src/lib/api/command-client.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 99,
+        "path": "apps/control-plane-monitor/src/pages/ActivityPage.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 86,
+        "path": "apps/control-plane-monitor/src/pages/ItemDetailPage.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 94,
+        "path": "apps/control-plane-monitor/src/pages/LanesPage.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 101,
+        "path": "apps/control-plane-monitor/src/pages/OverviewPage.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 142,
+        "path": "apps/control-plane-monitor/src/pages/QueuePage.tsx"
+      },
+      {
+        "commits": 1,
+        "lines": 18,
+        "path": "apps/control-plane-monitor/tailwind.config.js"
+      },
+      {
+        "commits": 9,
+        "lines": 295,
         "path": "atlas/README.md"
       },
       {
@@ -214,18 +349,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 8,
-        "lines": 902,
+        "commits": 9,
+        "lines": 985,
         "path": "atlas/page.json"
       },
       {
-        "commits": 8,
-        "lines": 1922,
+        "commits": 9,
+        "lines": 2032,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 8,
-        "lines": 24201,
+        "commits": 9,
+        "lines": 24646,
         "path": "atlas/structure.json"
       },
       {
@@ -234,9 +369,19 @@
         "path": "codecov.yml"
       },
       {
-        "commits": 3,
-        "lines": 982,
+        "commits": 1,
+        "lines": 29,
+        "path": "eslint.config.js"
+      },
+      {
+        "commits": 5,
+        "lines": 1444,
         "path": "package-lock.json"
+      },
+      {
+        "commits": 2,
+        "lines": 8,
+        "path": "package.json"
       },
       {
         "commits": 1,
@@ -244,14 +389,454 @@
         "path": "site/astro.config.mjs"
       },
       {
-        "commits": 4,
-        "lines": 7077,
+        "commits": 5,
+        "lines": 7213,
         "path": "site/package-lock.json"
+      },
+      {
+        "commits": 2,
+        "lines": 14,
+        "path": "site/package.json"
+      },
+      {
+        "commits": 1,
+        "lines": 46,
+        "path": "site/src/styles/starlight-custom.css"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "src/commands/approve.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 678,
+        "path": "src/commands/auto.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 59,
+        "path": "src/commands/submit.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "src/console/action-executor.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "src/console/approval-executor.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 7,
+        "path": "src/console/hook-feed.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 17,
+        "path": "src/db/connection.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 21,
+        "path": "src/db/schema.sql"
+      },
+      {
+        "commits": 1,
+        "lines": 53,
+        "path": "src/fitness/engine.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 31,
+        "path": "src/handoff/calibration/build-calibration-report.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 77,
+        "path": "src/handoff/calibration/derive-lane-fitness.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 3,
+        "path": "src/handoff/calibration/derive-policy-fitness.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 75,
+        "path": "src/handoff/calibration/detect-policy-pain.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 242,
+        "path": "src/handoff/flow/flow-actions.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "src/handoff/flow/flow-sql.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 20,
+        "path": "src/handoff/flow/flow-store.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 7,
+        "path": "src/handoff/integrity/hash.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 54,
+        "path": "src/handoff/intervention/intervention-actions.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "src/handoff/intervention/intervention-store.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 94,
+        "path": "src/handoff/outcome/outcome-actions.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 33,
+        "path": "src/handoff/outcome/outcome-store.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "src/handoff/policy/policy-sql.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 18,
+        "path": "src/handoff/policy/policy-store.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 3,
+        "path": "src/handoff/promotion/promotion-actions.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 30,
+        "path": "src/handoff/queue/queue-store.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 11,
+        "path": "src/handoff/render/truncation-policy.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 1,
+        "path": "src/handoff/routing/routing-sql.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 31,
+        "path": "src/handoff/routing/routing-store.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 13,
+        "path": "src/handoff/store/artifact-cas.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 40,
+        "path": "src/handoff/store/handoff-sql.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 3,
+        "path": "src/handoff/supervisor/supervisor-sql.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 20,
+        "path": "src/handoff/supervisor/supervisor-store.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 85,
+        "path": "src/hooks/conditions.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 71,
+        "path": "src/hooks/engine.ts"
+      },
+      {
+        "commits": 2,
+        "lines": 113,
+        "path": "src/lib/glob.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 48,
+        "path": "src/lib/transitions.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 10,
+        "path": "src/monitor/monitor-command.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 87,
+        "path": "src/monitor/policies/action-eligibility.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 29,
+        "path": "src/monitor/queries/activity-query.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 30,
+        "path": "src/monitor/queries/item-detail-query.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 93,
+        "path": "src/monitor/queries/lane-health-query.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 54,
+        "path": "src/monitor/queries/overview-query.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 102,
+        "path": "src/monitor/queries/queue-query.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 287,
+        "path": "src/monitor/server.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 26,
+        "path": "src/planner/freeze.ts"
       },
       {
         "commits": 1,
         "lines": 6,
-        "path": "site/package.json"
+        "path": "src/planner/rules.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 137,
+        "path": "src/planner/schema.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 156,
+        "path": "src/runtime/cleanup.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 392,
+        "path": "src/runtime/reconcile.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 281,
+        "path": "src/runtime/sdk-runtime.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 8,
+        "path": "src/runtime/tool-profiles.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 3,
+        "path": "src/runtime/types.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 65,
+        "path": "src/schema/submission.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 7,
+        "path": "test/commands/console-actions.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 5,
+        "path": "test/commands/console.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 1,
+        "path": "test/console/action-availability.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "test/console/approval.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 3,
+        "path": "test/console/export.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 1,
+        "path": "test/console/hook-feed.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 5,
+        "path": "test/console/next-action.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/console/recovery-plan.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 1,
+        "path": "test/console/run-model.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/console/run-outcome.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 22,
+        "path": "test/db.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/drill/stop-drill.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 1,
+        "path": "test/fitness/back-score.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/fitness/fitness.test.ts"
+      },
+      {
+        "commits": 2,
+        "lines": 557,
+        "path": "test/fuzz/property-fuzz.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 1,
+        "path": "test/handoff/approval.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 10,
+        "path": "test/handoff/decision-queue.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/handoff/intervention-law.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/handoff/invalidation.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/handoff/routing-law.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/handoff/supervisor-loop.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 108,
+        "path": "test/hooks/policy.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 289,
+        "path": "test/monitor-ui-a11y.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/monitor/monitor-queries.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 224,
+        "path": "test/monitor/monitor-server-security.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 428,
+        "path": "test/perf-and-async-regression.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "test/retry-recovery.test.ts"
+      },
+      {
+        "commits": 2,
+        "lines": 72,
+        "path": "test/runtime/cleanup.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 147,
+        "path": "test/runtime/runtime.test.ts"
+      },
+      {
+        "commits": 2,
+        "lines": 153,
+        "path": "test/site-a11y.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/trials/trial-b.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/trials/trial-fixtures.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/trials/trial-synthesis.test.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/verify.test.ts"
       }
     ]
   },
@@ -259,9 +844,9 @@
     "level": "low",
     "reason": "fewer than 30 qualifying commits in the window, and fewer than 25 source files reach 10 revisions"
   },
-  "generatedAt": "2026-12-08T15:40:02.735Z",
+  "generatedAt": "2026-12-29T22:26:20.626Z",
   "generatedFrom": {
-    "commit": "88b5a72cd05e5b5f8cfc994c9afb0e652460250e"
+    "commit": "d696e7ce3840cdd5dfee5ca8a41113f288909dcd"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -353,16 +938,16 @@
     "floor": "fallen",
     "floorHeld": false,
     "floorTrigger": "both",
-    "headDate": "2026-12-07T09:36:15-05:00",
-    "inScopeFiles": 486,
+    "headDate": "2026-12-29T15:23:26-05:00",
+    "inScopeFiles": 501,
     "pinnedStart": null,
     "priorFloor": "fallen",
-    "qualifyingCommits": 13,
+    "qualifyingCommits": 14,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 3,
-    "since": "2026-06-10T14:36:15.000Z",
+    "since": "2026-07-02T20:23:26.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

@@ -1,4 +1,5 @@
 import { openDb } from '../db/connection.js';
+import { isStringArray, parseJsonOrDefault } from '../lib/json-parse.js';
 import { generateId, nowISO } from '../lib/ids.js';
 import type { RuntimeEnvelope, StopReason } from './types.js';
 
@@ -156,7 +157,7 @@ export function getEnvelopes(dbPath: string, runId?: string): RuntimeEnvelope[] 
       worker: r.worker as string,
       role: r.role as string,
       model: r.model as string,
-      toolProfile: JSON.parse(r.tool_profile_json as string),
+      toolProfile: parseJsonOrDefault(r.tool_profile_json as string, isStringArray, []),
       cwd: r.cwd as string,
       outputDir: r.output_dir as string,
       promptHash: r.prompt_hash as string,

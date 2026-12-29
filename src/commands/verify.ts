@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
 import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
+import { isBooleanRecord, parseJsonSafe } from '../lib/json-parse.js';
 import { generateId, nowISO } from '../lib/ids.js';
 import type { McfResult } from '../types/common.js';
 
@@ -76,12 +77,11 @@ export function runVerify(
     }
 
     // 5. Validate checks JSON
-    let checks: Record<string, boolean>;
-    try {
-      checks = JSON.parse(checksJson) as Record<string, boolean>;
-    } catch {
-      return mcfError('multi-claude verify', ERR.INVALID_CHECKS, 'Checks JSON is invalid', {});
+    const parsedChecks = parseJsonSafe(checksJson, isBooleanRecord, 'checks');
+    if (!parsedChecks.ok) {
+      return mcfError('multi-claude verify', ERR.INVALID_CHECKS, parsedChecks.error, {});
     }
+    const checks = parsedChecks.value;
 
     // Count pass/fail
     const checkEntries = Object.entries(checks);

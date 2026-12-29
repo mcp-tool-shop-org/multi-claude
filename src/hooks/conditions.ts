@@ -1,4 +1,5 @@
 import { openDb } from '../db/connection.js';
+import { isStringArray, parseJsonOrDefault } from '../lib/json-parse.js';
 
 /** Evaluated conditions for policy decisions */
 export interface EvaluatedConditions {
@@ -73,8 +74,7 @@ export function evaluateConditions(dbPath: string, featureId: string, failedPack
     for (const pid of claimablePackets) {
       const pkt = packetMap.get(pid);
       if (!pkt) continue;
-      let files: string[];
-      try { files = JSON.parse(pkt.allowed_files) as string[]; } catch { files = []; }
+      const files = parseJsonOrDefault(pkt.allowed_files, isStringArray, []);
       const pktUniqueFiles = new Set(files);
       for (const f of pktUniqueFiles) {
         if (seenFiles.has(f)) {

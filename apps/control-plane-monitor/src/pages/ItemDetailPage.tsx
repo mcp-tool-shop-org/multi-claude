@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useApi, timeAgo, formatDuration } from '../hooks/useApi';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useActions } from '../hooks/useActions';
 import { useDecision } from '../hooks/useDecision';
 import { HealthBadge } from '../components/StatusDot';
@@ -17,6 +18,11 @@ import type { ItemDetailView, OperatorAction, DecisionAction } from '../lib/type
 
 export function ItemDetailPage() {
   const { queueItemId } = useParams<{ queueItemId: string }>();
+  useDocumentTitle(
+    queueItemId
+      ? `Item ${queueItemId.slice(0, 8)} - Control Plane Monitor`
+      : 'Item Detail - Control Plane Monitor',
+  );
   const { data, loading, error, refetch } = useApi<ItemDetailView>(
     `/api/items/${queueItemId}`,
     10000,
@@ -96,7 +102,7 @@ export function ItemDetailPage() {
 
       {/* ── 3. What I can do next ─────────────────────────────── */}
       <div className="card">
-        <h3 className="text-xs text-muted uppercase tracking-wider mb-2">Actions</h3>
+        <h2 className="text-xs text-muted uppercase tracking-wider mb-2">Actions</h2>
         <ActionPanel
           actions={data.actions}
           onAction={handleAction}
@@ -203,7 +209,10 @@ export function ItemDetailPage() {
         open={openDialog === 'claim'}
         queueItemId={data.queueItemId}
         onClose={closeDialog}
-        onConfirm={async () => { await actions.claim(data.queueItemId); closeDialog(); }}
+        onConfirm={async () => {
+          const result = await actions.claim(data.queueItemId);
+          if (result.ok) closeDialog();
+        }}
         submitting={actions.state.pending}
         error={actions.state.lastError}
       />
@@ -211,7 +220,10 @@ export function ItemDetailPage() {
         open={openDialog === 'release'}
         queueItemId={data.queueItemId}
         onClose={closeDialog}
-        onConfirm={async (reason) => { await actions.release(data.queueItemId, reason); closeDialog(); }}
+        onConfirm={async (reason) => {
+          const result = await actions.release(data.queueItemId, reason);
+          if (result.ok) closeDialog();
+        }}
         submitting={actions.state.pending}
         error={actions.state.lastError}
       />
@@ -219,7 +231,10 @@ export function ItemDetailPage() {
         open={openDialog === 'defer'}
         queueItemId={data.queueItemId}
         onClose={closeDialog}
-        onConfirm={async (reason, until) => { await actions.defer(data.queueItemId, reason, until); closeDialog(); }}
+        onConfirm={async (reason, until) => {
+          const result = await actions.defer(data.queueItemId, reason, until);
+          if (result.ok) closeDialog();
+        }}
         submitting={actions.state.pending}
         error={actions.state.lastError}
       />
@@ -227,7 +242,10 @@ export function ItemDetailPage() {
         open={openDialog === 'requeue'}
         queueItemId={data.queueItemId}
         onClose={closeDialog}
-        onConfirm={async (reason) => { await actions.requeue(data.queueItemId, reason); closeDialog(); }}
+        onConfirm={async (reason) => {
+          const result = await actions.requeue(data.queueItemId, reason);
+          if (result.ok) closeDialog();
+        }}
         submitting={actions.state.pending}
         error={actions.state.lastError}
       />
@@ -235,7 +253,10 @@ export function ItemDetailPage() {
         open={openDialog === 'escalate'}
         queueItemId={data.queueItemId}
         onClose={closeDialog}
-        onConfirm={async (reason, target) => { await actions.escalate(data.queueItemId, reason, target); closeDialog(); }}
+        onConfirm={async (reason, target) => {
+          const result = await actions.escalate(data.queueItemId, reason, target);
+          if (result.ok) closeDialog();
+        }}
         submitting={actions.state.pending}
         error={actions.state.lastError}
       />
@@ -249,8 +270,8 @@ export function ItemDetailPage() {
         onClose={closeDecisionDialog}
         onConfirm={async (reason) => {
           if (decisionAction) {
-            await decision.decide(data.queueItemId, decisionAction, reason);
-            closeDecisionDialog();
+            const result = await decision.decide(data.queueItemId, decisionAction, reason);
+            if (result.ok) closeDecisionDialog();
           }
         }}
         submitting={decision.state.pending}

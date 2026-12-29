@@ -232,10 +232,13 @@ function unresolvedItemAction(item: UnresolvedItem): string | null {
 
 // ── Intervention digest ─────────────────────────────────────────────
 
+const PROMOTION_DECISION_ACTIONS = new Set(['approve_promotion', 'reject_promotion']);
+
 function deriveInterventionDigest(auditEntries: AuditEntry[]): InterventionDigest {
+  const operationalEntries = auditEntries.filter(e => !PROMOTION_DECISION_ACTIONS.has(e.action));
   const significantActions: InterventionEvent[] = [];
 
-  for (const entry of auditEntries) {
+  for (const entry of operationalEntries) {
     if (entry.success) {
       significantActions.push({
         action: entry.action,
@@ -248,14 +251,14 @@ function deriveInterventionDigest(auditEntries: AuditEntry[]): InterventionDiges
   }
 
   return {
-    occurred: auditEntries.length > 0,
+    occurred: operationalEntries.length > 0,
     summary: {
-      totalActions: auditEntries.length,
-      retries: auditEntries.filter(e => e.action === 'retry_packet').length,
-      stops: auditEntries.filter(e => e.action === 'stop_run').length,
-      resumes: auditEntries.filter(e => e.action === 'resume_run').length,
-      gateApprovals: auditEntries.filter(e => e.action === 'approve_gate').length,
-      hookResolutions: auditEntries.filter(e => e.action === 'resolve_hook').length,
+      totalActions: operationalEntries.length,
+      retries: operationalEntries.filter(e => e.action === 'retry_packet').length,
+      stops: operationalEntries.filter(e => e.action === 'stop_run').length,
+      resumes: operationalEntries.filter(e => e.action === 'resume_run').length,
+      gateApprovals: operationalEntries.filter(e => e.action === 'approve_gate').length,
+      hookResolutions: operationalEntries.filter(e => e.action === 'resolve_hook').length,
     },
     significantActions,
   };

@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { getToolProfile, ROLE_TOOL_PROFILES } from '../../src/runtime/tool-profiles.js';
-import { reconcileOutput, reconcileOutputAsync, parsePorcelainStatusZ } from '../../src/runtime/reconcile.js';
+import {
+  getActualDiff,
+  getActualDiffAsync,
+  isIgnoredBuildArtifact,
+  parsePorcelainStatusZ,
+  reconcileOutput,
+  reconcileOutputAsync,
+  validateBaseCommitRef,
+} from '../../src/runtime/reconcile.js';
 import { evaluateToolPermission } from '../../src/runtime/sdk-runtime.js';
 import { minimatch } from '../../src/lib/glob.js';
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
@@ -202,6 +210,114 @@ describe('Diff Reconciliation', () => {
     expect(diff.created).toEqual(expect.arrayContaining(['new.ts', 'added.ts', 'dest.ts']));
     expect(diff.modified).toContain('mod.ts');
     expect(diff.deleted).toEqual(expect.arrayContaining(['gone.ts', 'src.ts']));
+  });
+
+  it('rejects Git option injection and invalid baseCommit refs (161e35a7)', async () => {
+    for (const bad of ['', '--output=/tmp/pwned', '-p', '--stat', 'HEAD..main', 'abc def', 'abc\0def']) {
+      expect(() => validateBaseCommitRef(bad)).toThrow(/Invalid base commit reference/);
+    }
+    expect(() => validateBaseCommitRef('HEAD')).not.toThrow();
+    expect(() => validateBaseCommitRef('abc1234')).not.toThrow();
+    expect(() => validateBaseCommitRef('refs/heads/main')).not.toThrow();
+
+    setupGitWorktree();
+    try {
+      expect(() => getActualDiff(worktreePath, '--output=/tmp/pwned')).toThrow(/Invalid base commit reference/);
+      await expect(getActualDiffAsync(worktreePath, '-p')).rejects.toThrow(/Invalid base commit reference/);
+
+      writeFileSync(join(outputDir, 'artifacts.json'), JSON.stringify({
+        files_created: [],
+        files_modified: [],
+        files_deleted: [],
+        test_files: [],
+      }));
+      const res = await reconcileOutputAsync(worktreePath, outputDir, [], [], '--output=/tmp/pwned');
+      expect(res.pass).toBe(false);
+      expect(res.errors[0]).toContain('Invalid base commit reference');
+    } finally {
+      teardown();
+    }
+  });
+
+  it('fails closed on nonexistent worktree or broken git diff instead of returning empty diffs (cb837208)', async () => {
+    mkdirSync(outputDir, { recursive: true });
+    try {
+      writeFileSync(join(outputDir, 'artifacts.json'), JSON.stringify({
+        files_created: [],
+        files_modified: [],
+        files_deleted: [],
+        test_files: [],
+      }));
+
+      const missingPath = join(testDir, 'does-not-exist');
+      expect(() => getActualDiff(missingPath)).toThrow(/git status failed/);
+      await expect(getActualDiffAsync(missingPath)).rejects.toThrow(/git status failed/);
+
+      const syncRes = reconcileOutput(missingPath, outputDir, [], []);
+      expect(syncRes.pass).toBe(false);
+      expect(syncRes.errors[0]).toContain('git status failed');
+
+      const asyncRes = await reconcileOutputAsync(missingPath, outputDir, [], []);
+      expect(asyncRes.pass).toBe(false);
+      expect(asyncRes.errors[0]).toContain('git status failed');
+    } finally {
+      teardown();
+    }
+  });
+
+  it('fails closed on unknown baseCommit ref in a real git repo', async () => {
+    setupGitWorktree();
+    try {
+      writeFileSync(join(outputDir, 'artifacts.json'), JSON.stringify({
+        files_created: [],
+        files_modified: [],
+        files_deleted: [],
+        test_files: [],
+      }));
+      const res = await reconcileOutputAsync(worktreePath, outputDir, [], [], '0000000000000000000000000000000000000000');
+      expect(res.pass).toBe(false);
+      expect(res.errors[0]).toContain('git diff failed');
+    } finally {
+      teardown();
+    }
+  });
+
+  it('uses anchored build-artifact exclusions so source paths like src/target/auth.ts cannot bypass scope checks', () => {
+    expect(isIgnoredBuildArtifact('dist/index.js')).toBe(true);
+    expect(isIgnoredBuildArtifact('target/debug/app')).toBe(true);
+    expect(isIgnoredBuildArtifact('.multi-claude/execution.db')).toBe(true);
+    expect(isIgnoredBuildArtifact('node_modules/pkg/index.js')).toBe(true);
+    expect(isIgnoredBuildArtifact('packages/a/node_modules/pkg/index.js')).toBe(true);
+    expect(isIgnoredBuildArtifact('pnpm-lock.yaml')).toBe(true);
+    expect(isIgnoredBuildArtifact('sub/Cargo.lock')).toBe(true);
+    expect(isIgnoredBuildArtifact('tsconfig.tsbuildinfo')).toBe(true);
+
+    // Must NOT ignore source files containing those substrings
+    expect(isIgnoredBuildArtifact('src/target/auth.ts')).toBe(false);
+    expect(isIgnoredBuildArtifact('src/redist/index.ts')).toBe(false);
+    expect(isIgnoredBuildArtifact('src/Cargo.lock.ts')).toBe(false);
+    expect(isIgnoredBuildArtifact('src/my-node_modules/a.ts')).toBe(false);
+
+    setupGitWorktree();
+    try {
+      mkdirSync(join(worktreePath, 'src', 'target'), { recursive: true });
+      mkdirSync(join(worktreePath, 'src', 'redist'), { recursive: true });
+      writeFileSync(join(worktreePath, 'src', 'target', 'auth.ts'), 'export const auth = true;');
+      writeFileSync(join(worktreePath, 'src', 'redist', 'index.ts'), 'export const redist = true;');
+      writeFileSync(join(outputDir, 'artifacts.json'), JSON.stringify({
+        files_created: [],
+        files_modified: [],
+        files_deleted: [],
+        test_files: [],
+      }));
+
+      const res = reconcileOutput(worktreePath, outputDir, ['src/allowed/**'], []);
+      expect(res.pass).toBe(false);
+      expect(res.undeclaredFiles).toContain('src/target/auth.ts');
+      expect(res.undeclaredFiles).toContain('src/redist/index.ts');
+    } finally {
+      teardown();
+    }
   });
 });
 

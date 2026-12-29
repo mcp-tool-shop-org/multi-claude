@@ -326,6 +326,7 @@ function classifyOutput(outputDir: string): { stopReason: StopReason; error?: st
 /** Launch a real SDK worker session with AbortController-based cancellation and programmatic tool guard */
 export function launchWorkerSession(config: WorkerConfig): WorkerSessionHandle {
   const abortController = new AbortController();
+  let abortReason: 'timed_out' | 'stopped' | null = null;
   const tools = getToolProfile(config.role);
   const systemPrompt = buildSystemPrompt(config);
   const startedAt = nowISO();
@@ -353,6 +354,13 @@ export function launchWorkerSession(config: WorkerConfig): WorkerSessionHandle {
     }), 'utf-8');
   }
 
+  const triggerAbort = (reason: 'timed_out' | 'stopped'): void => {
+    if (!abortReason) {
+      abortReason = reason;
+    }
+    abortController.abort(reason);
+  };
+
   const promise = (async (): Promise<WorkerSessionResult> => {
     const makeResult = (stopReason: StopReason, error?: string): WorkerSessionResult => ({
       packetId: config.packetId,
@@ -368,18 +376,27 @@ export function launchWorkerSession(config: WorkerConfig): WorkerSessionHandle {
       toolProfile: tools,
     });
 
+    const resolveAbortOutcome = (): WorkerSessionResult => {
+      const reason: StopReason = abortReason === 'timed_out' ? 'timed_out' : 'stopped';
+      const message = reason === 'timed_out'
+        ? `Session timed out after ${config.timeoutMs}ms`
+        : 'Session stopped by operator';
+      writeFileSync(join(config.outputDir, 'ERROR'), message, 'utf-8');
+      return makeResult(reason, message);
+    };
+
     // Hard timeout — external timer that aborts regardless of stream state
     const timeoutId = setTimeout(() => {
-      abortController.abort();
+      triggerAbort('timed_out');
     }, config.timeoutMs);
 
     try {
-      // Dynamic import to avoid hard dependency
-      const { query } = await import('@anthropic-ai/claude-agent-sdk');
+      const queryFn = config.queryFn
+        ?? (await import('@anthropic-ai/claude-agent-sdk')).query;
 
       let lastText = '';
 
-      for await (const message of query({
+      for await (const message of queryFn({
         prompt: `Execute the build packet. Work in ${config.worktreePath.replace(/\\/g, '/')} and follow all rules.`,
         options: {
           cwd: config.worktreePath,
@@ -387,6 +404,7 @@ export function launchWorkerSession(config: WorkerConfig): WorkerSessionHandle {
           model: config.model,
           systemPrompt,
           permissionMode: 'default',
+          abortController,
           canUseTool: async (toolName: string, input: Record<string, unknown>) => {
             const decision = evaluateToolPermission(permissionContext, toolName, input);
             if (decision.allow) {
@@ -398,10 +416,8 @@ export function launchWorkerSession(config: WorkerConfig): WorkerSessionHandle {
           maxBudgetUsd: config.maxBudgetUsd,
         },
       })) {
-        // Check abort
         if (abortController.signal.aborted) {
-          writeFileSync(join(config.outputDir, 'ERROR'), 'Session aborted (stopped or timed out)', 'utf-8');
-          return makeResult('stopped', 'Session aborted');
+          return resolveAbortOutcome();
         }
 
         if ('result' in message && typeof message.result === 'string') {
@@ -409,7 +425,9 @@ export function launchWorkerSession(config: WorkerConfig): WorkerSessionHandle {
         }
       }
 
-      clearTimeout(timeoutId);
+      if (abortController.signal.aborted) {
+        return resolveAbortOutcome();
+      }
 
       // Write session output
       writeFileSync(join(config.outputDir, 'output.log'), lastText, 'utf-8');
@@ -417,23 +435,22 @@ export function launchWorkerSession(config: WorkerConfig): WorkerSessionHandle {
       // Classify output
       const { stopReason, error } = classifyOutput(config.outputDir);
       return makeResult(stopReason, error);
-
     } catch (err) {
-      clearTimeout(timeoutId);
-
       if (abortController.signal.aborted) {
-        return makeResult('timed_out', 'Session timed out');
+        return resolveAbortOutcome();
       }
 
       const errorMsg = err instanceof Error ? err.message : String(err);
       writeFileSync(join(config.outputDir, 'ERROR'), errorMsg, 'utf-8');
       return makeResult('failed', errorMsg);
+    } finally {
+      clearTimeout(timeoutId);
     }
   })();
 
   return {
     packetId: config.packetId,
-    abort: () => abortController.abort(),
+    abort: () => triggerAbort('stopped'),
     promise,
   };
 }

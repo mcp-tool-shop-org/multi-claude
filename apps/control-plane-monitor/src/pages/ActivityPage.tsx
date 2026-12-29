@@ -1,12 +1,14 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi, timeAgo } from '../hooks/useApi';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import type { ActivityEvent, RoutingLane } from '../lib/types';
 
 const SOURCES = ['queue', 'supervisor', 'routing', 'flow', 'intervention', 'policy', 'outcome', 'promotion'] as const;
 const LANES: RoutingLane[] = ['reviewer', 'approver', 'recovery', 'escalated_review'];
 
 export function ActivityPage() {
+  useDocumentTitle('Activity - Control Plane Monitor');
   const [sourceFilter, setSourceFilter] = useState<string>('');
   const [laneFilter, setLaneFilter] = useState<string>('');
   const sourceSelectId = useId();

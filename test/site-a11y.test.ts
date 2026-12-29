@@ -112,31 +112,69 @@ describe('Starlight site WCAG 2.2 AA theme & dependency hygiene', () => {
     expect(contrastRatio('#18181b', '#f4f4f5')).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('pins upgraded site-theme and security overrides in site/package.json', () => {
+function parseSemverFloor(range: string): [number, number, number] {
+  const match = range.trim().match(/^[~^>=<\s]*(\d+)\.(\d+)\.(\d+)/);
+  if (!match) {
+    throw new Error(`Invalid semver range: ${range}`);
+  }
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function isAtLeastVersion(actualRange: string | undefined, minVersion: string): boolean {
+  if (!actualRange) return false;
+  const actual = parseSemverFloor(actualRange);
+  const floor = parseSemverFloor(minVersion);
+  for (let i = 0; i < 3; i++) {
+    if (actual[i]! > floor[i]!) return true;
+    if (actual[i]! < floor[i]!) return false;
+  }
+  return true;
+}
+
+  it('enforces semver minimum floors for site-theme and security overrides in site/package.json', () => {
     const pkg = JSON.parse(readRepoFile('site/package.json')) as {
       dependencies: Record<string, string>;
       overrides?: Record<string, string>;
     };
-    expect(pkg.dependencies['@mcptoolshop/site-theme']).toBe('^2.4.1');
-    expect(pkg.dependencies['astro']).toBe('^7.3.3');
-    expect(pkg.dependencies['@astrojs/starlight']).toBe('^0.42.1');
-    expect(pkg.overrides).toMatchObject({
-      'postcss-selector-parser': '^7.2.1',
-      'css-what': '^8.1.0',
-      domutils: '^4.1.2',
-      semver: '^7.8.6',
-    });
+    expect(isAtLeastVersion(pkg.dependencies['@mcptoolshop/site-theme'], '2.4.1')).toBe(true);
+    expect(isAtLeastVersion(pkg.dependencies['astro'], '7.3.3')).toBe(true);
+    expect(isAtLeastVersion(pkg.dependencies['@astrojs/starlight'], '0.42.1')).toBe(true);
+    expect(isAtLeastVersion(pkg.overrides?.['postcss-selector-parser'], '7.2.1')).toBe(true);
+    expect(isAtLeastVersion(pkg.overrides?.['css-what'], '8.1.0')).toBe(true);
+    expect(isAtLeastVersion(pkg.overrides?.['domutils'], '4.1.2')).toBe(true);
+    expect(isAtLeastVersion(pkg.overrides?.['semver'], '7.8.6')).toBe(true);
+
+    // Verify floor helper accepts valid higher minor/patch bumps and rejects downgrades
+    expect(isAtLeastVersion('^0.43.0', '0.42.1')).toBe(true);
+    expect(isAtLeastVersion('^7.4.14', '7.3.3')).toBe(true);
+    expect(isAtLeastVersion('^0.42.0', '0.42.1')).toBe(false);
+    expect(isAtLeastVersion('^7.3.2', '7.3.3')).toBe(false);
   });
 
-  it('enforces root, site, and monitor dependency audits in CI while preserving Node 20/22 matrix', () => {
+  it('enforces root, site, and monitor dependency audits, builds, and workflow hygiene in CI', () => {
     const ci = readRepoFile('.github/workflows/ci.yml');
+    expect(ci).toContain('branches: [main]');
+    expect(ci).toContain('permissions: {}');
+    expect(ci).toContain('timeout-minutes: 15');
+    expect(ci).toContain('github.head_ref || github.ref');
     expect(ci).toContain('node-version: [20, 22]');
+    expect(ci).toContain('npm --prefix apps/control-plane-monitor ci');
+    expect(ci).toContain('npm --prefix apps/control-plane-monitor run build');
+    expect(ci).toContain('npm --prefix site ci');
+    expect(ci).toContain('npm --prefix site run build');
     expect(ci).toContain('npm audit --audit-level=moderate');
     expect(ci).toContain('npm --prefix site audit --audit-level=moderate');
     expect(ci).toContain('npm --prefix apps/control-plane-monitor audit --audit-level=moderate');
+
+    const pages = readRepoFile('.github/workflows/pages.yml');
+    expect(pages).toContain('permissions: {}');
+    expect(pages).toContain('timeout-minutes: 15');
+    expect(pages).toContain('timeout-minutes: 10');
+    expect(pages).toContain('cache: npm');
+    expect(pages).toContain('cache-dependency-path: site/package-lock.json');
   });
 
-  it('configures grouped weekly Dependabot updates across all 4 ecosystems', () => {
+  it('configures grouped weekly Dependabot updates across all 4 ecosystems including coupled major groups', () => {
     const dependabot = readRepoFile('.github/dependabot.yml');
     expect(dependabot.match(/open-pull-requests-limit:\s*5/g)).toHaveLength(4);
     expect(dependabot.match(/minor-and-patch:/g)).toHaveLength(4);
@@ -145,5 +183,9 @@ describe('Starlight site WCAG 2.2 AA theme & dependency hygiene', () => {
     expect(dependabot).toContain('directory: "/site"');
     expect(dependabot).toContain('directory: "/apps/control-plane-monitor"');
     expect(dependabot).toContain('package-ecosystem: "github-actions"');
+    expect(dependabot).toContain('vitest:');
+    expect(dependabot).toContain('eslint:');
+    expect(dependabot).toContain('astro:');
+    expect(dependabot).toContain('tailwindcss:');
   });
 });

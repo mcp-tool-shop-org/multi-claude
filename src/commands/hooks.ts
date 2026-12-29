@@ -79,13 +79,30 @@ export function hooksCommand(): Command {
     .requiredOption('--resolution <r>', 'confirmed or rejected')
     .option('--db-path <path>', 'DB path', '.multi-claude/execution.db')
     .action((opts) => {
-      const ok = resolveDecision(opts.dbPath, opts.decision, opts.resolution as 'confirmed' | 'rejected');
+      if (opts.resolution !== 'confirmed' && opts.resolution !== 'rejected') {
+        console.log(JSON.stringify({
+          ok: false,
+          command: 'multi-claude hooks resolve',
+          error_code: 'INVALID_RESOLUTION',
+          message: `Invalid resolution '${opts.resolution}': must be 'confirmed' or 'rejected'`,
+          result: { decision_id: opts.decision, resolution: opts.resolution },
+          transitions: [],
+        }, null, 2));
+        process.exitCode = 1;
+        return;
+      }
+
+      const ok = resolveDecision(opts.dbPath, opts.decision, opts.resolution);
       console.log(JSON.stringify({
         ok,
         command: 'multi-claude hooks resolve',
+        ...(ok ? {} : { error_code: 'DECISION_NOT_FOUND', message: `Hook decision '${opts.decision}' not found` }),
         result: { decision_id: opts.decision, resolution: opts.resolution },
         transitions: [],
       }, null, 2));
+      if (!ok) {
+        process.exitCode = 1;
+      }
     });
 
   return cmd;

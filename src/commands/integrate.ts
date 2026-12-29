@@ -2,7 +2,17 @@ import { Command } from 'commander';
 import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { generateId, nowISO } from '../lib/ids.js';
+import { isStringArray, parseJsonSafe } from '../lib/json-parse.js';
 import type { McfResult } from '../types/common.js';
+
+class PacketStateMismatchError extends Error {
+  constructor(
+    public readonly packetId: string,
+    public readonly expectedStatus: string,
+  ) {
+    super(`Packet '${packetId}' is not in expected '${expectedStatus}' state`);
+  }
+}
 
 type IntegrateAction = 'prepare' | 'execute' | 'complete' | 'fail';
 
@@ -88,6 +98,22 @@ function prepareFn(
   if (!feature) return mcfError('multi-claude integrate', ERR.FEATURE_NOT_FOUND, `Feature '${featureId}' not found`, {});
   if (feature.status !== 'in_progress' && feature.status !== 'verifying') {
     return mcfError('multi-claude integrate', ERR.INVALID_STATE, `Feature is '${feature.status}', expected 'in_progress' or 'verifying'`, { current_status: feature.status });
+  }
+
+  // 1b. Prevent duplicate active integration runs for the same feature
+  const existingRun = db.prepare(`
+    SELECT integration_run_id, status FROM integration_runs
+    WHERE feature_id = ? AND status IN ('preparing', 'integrating')
+    ORDER BY started_at DESC LIMIT 1
+  `).get(featureId) as { integration_run_id: string; status: string } | undefined;
+
+  if (existingRun) {
+    return mcfError(
+      'multi-claude integrate',
+      ERR.RUN_ALREADY_ACTIVE,
+      `Feature '${featureId}' already has active integration run '${existingRun.integration_run_id}' (${existingRun.status})`,
+      { integration_run_id: existingRun.integration_run_id, current_status: existingRun.status },
+    );
   }
 
   // 2. Verify all merge-relevant packets are verified
@@ -227,20 +253,42 @@ function executeFn(
   if (!run) return mcfError('multi-claude integrate', ERR.INVALID_RUN_STATE, 'No preparing integration run found', { feature_id: featureId });
   if (run.started_by !== integrator) return mcfError('multi-claude integrate', ERR.NOT_OWNER, 'Integrator mismatch', { expected: run.started_by, actual: integrator });
 
-  const packetIds = JSON.parse(run.packets_included) as string[];
+  const parsedIds = parseJsonSafe(run.packets_included, isStringArray, 'integration_runs.packets_included');
+  if (!parsedIds.ok) {
+    return mcfError('multi-claude integrate', ERR.DB_ERROR, parsedIds.error, { integration_run_id: run.integration_run_id });
+  }
+  const packetIds = parsedIds.value;
   const now = nowISO();
 
-  db.transaction(() => {
-    db.prepare(`UPDATE integration_runs SET status = 'integrating' WHERE integration_run_id = ?`).run(run.integration_run_id);
+  try {
+    db.transaction(() => {
+      db.prepare(`UPDATE integration_runs SET status = 'integrating' WHERE integration_run_id = ?`).run(run.integration_run_id);
 
-    for (const pid of packetIds) {
-      db.prepare(`UPDATE packets SET status = 'integrating', updated_at = ? WHERE packet_id = ?`).run(now, pid);
-      db.prepare(`
+      const updatePacket = db.prepare(
+        `UPDATE packets SET status = 'integrating', updated_at = ? WHERE packet_id = ? AND status = 'verified'`,
+      );
+      const logTransition = db.prepare(`
         INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
         VALUES (?, 'packet', ?, 'verified', 'integrating', 'integrator', ?, 'integration execute', ?)
-      `).run(generateId('tr'), pid, integrator, now);
+      `);
+
+      for (const pid of packetIds) {
+        const res = updatePacket.run(now, pid);
+        if (res.changes !== 1) {
+          throw new PacketStateMismatchError(pid, 'verified');
+        }
+        logTransition.run(generateId('tr'), pid, integrator, now);
+      }
+    })();
+  } catch (err) {
+    if (err instanceof PacketStateMismatchError) {
+      return mcfError('multi-claude integrate', ERR.INVALID_STATE, err.message, {
+        packet_id: err.packetId,
+        expected_status: err.expectedStatus,
+      });
     }
-  })();
+    throw err;
+  }
 
   return {
     ok: true,
@@ -264,39 +312,61 @@ function completeFn(
   if (!run) return mcfError('multi-claude integrate', ERR.INVALID_RUN_STATE, 'No integrating run found', { feature_id: featureId });
   if (run.started_by !== integrator) return mcfError('multi-claude integrate', ERR.NOT_OWNER, 'Integrator mismatch', {});
 
-  const packetIds = JSON.parse(run.packets_included) as string[];
+  const parsedIds = parseJsonSafe(run.packets_included, isStringArray, 'integration_runs.packets_included');
+  if (!parsedIds.ok) {
+    return mcfError('multi-claude integrate', ERR.DB_ERROR, parsedIds.error, { integration_run_id: run.integration_run_id });
+  }
+  const packetIds = parsedIds.value;
   const now = nowISO();
 
   let featureComplete = false;
 
-  db.transaction(() => {
-    // Merge all packets
-    for (const pid of packetIds) {
-      db.prepare(`UPDATE packets SET status = 'merged', updated_at = ? WHERE packet_id = ?`).run(now, pid);
-      db.prepare(`
+  try {
+    db.transaction(() => {
+      const updatePacket = db.prepare(
+        `UPDATE packets SET status = 'merged', updated_at = ? WHERE packet_id = ? AND status = 'integrating'`,
+      );
+      const logTransition = db.prepare(`
         INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
         VALUES (?, 'packet', ?, 'integrating', 'merged', 'integrator', ?, 'integration complete', ?)
-      `).run(generateId('tr'), pid, integrator, now);
+      `);
+
+      // Merge all packets
+      for (const pid of packetIds) {
+        const res = updatePacket.run(now, pid);
+        if (res.changes !== 1) {
+          throw new PacketStateMismatchError(pid, 'integrating');
+        }
+        logTransition.run(generateId('tr'), pid, integrator, now);
+      }
+
+      // Complete integration run
+      db.prepare(`UPDATE integration_runs SET status = 'merged', completed_at = ? WHERE integration_run_id = ?`).run(now, run.integration_run_id);
+
+      // Check if feature is complete (all packets merged/abandoned/superseded)
+      const remaining = db.prepare(`
+        SELECT packet_id FROM packets
+        WHERE feature_id = ? AND status NOT IN ('merged', 'abandoned', 'superseded')
+      `).all(featureId) as Array<{ packet_id: string }>;
+
+      if (remaining.length === 0) {
+        featureComplete = true;
+        db.prepare(`UPDATE features SET status = 'complete', completed_at = ?, updated_at = ? WHERE feature_id = ?`).run(now, now, featureId);
+        db.prepare(`
+          INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
+          VALUES (?, 'feature', ?, 'verifying', 'complete', 'integrator', ?, 'all packets merged', ?)
+        `).run(generateId('tr'), featureId, integrator, now);
+      }
+    })();
+  } catch (err) {
+    if (err instanceof PacketStateMismatchError) {
+      return mcfError('multi-claude integrate', ERR.INVALID_STATE, err.message, {
+        packet_id: err.packetId,
+        expected_status: err.expectedStatus,
+      });
     }
-
-    // Complete integration run
-    db.prepare(`UPDATE integration_runs SET status = 'merged', completed_at = ? WHERE integration_run_id = ?`).run(now, run.integration_run_id);
-
-    // Check if feature is complete (all packets merged/abandoned/superseded)
-    const remaining = db.prepare(`
-      SELECT packet_id FROM packets
-      WHERE feature_id = ? AND status NOT IN ('merged', 'abandoned', 'superseded')
-    `).all(featureId) as Array<{ packet_id: string }>;
-
-    if (remaining.length === 0) {
-      featureComplete = true;
-      db.prepare(`UPDATE features SET status = 'complete', completed_at = ?, updated_at = ? WHERE feature_id = ?`).run(now, now, featureId);
-      db.prepare(`
-        INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
-        VALUES (?, 'feature', ?, 'verifying', 'complete', 'integrator', ?, 'all packets merged', ?)
-      `).run(generateId('tr'), featureId, integrator, now);
-    }
-  })();
+    throw err;
+  }
 
   return {
     ok: true,
@@ -322,40 +392,71 @@ function failFn(
 ): McfResult<IntegrateFailResult> {
   const run = db.prepare(`
     SELECT integration_run_id, status, packets_included, started_by
-    FROM integration_runs WHERE feature_id = ? AND status = 'integrating'
+    FROM integration_runs WHERE feature_id = ? AND status IN ('preparing', 'integrating')
     ORDER BY started_at DESC LIMIT 1
   `).get(featureId) as { integration_run_id: string; status: string; packets_included: string; started_by: string } | undefined;
 
-  if (!run) return mcfError('multi-claude integrate', ERR.INVALID_RUN_STATE, 'No integrating run found', { feature_id: featureId });
+  if (!run) return mcfError('multi-claude integrate', ERR.INVALID_RUN_STATE, 'No active preparing or integrating run found', { feature_id: featureId });
+  if (run.started_by !== integrator) {
+    return mcfError('multi-claude integrate', ERR.NOT_OWNER, 'Integrator mismatch', {
+      expected: run.started_by,
+      actual: integrator,
+    });
+  }
 
-  const packetIds = JSON.parse(run.packets_included) as string[];
+  const parsedIds = parseJsonSafe(run.packets_included, isStringArray, 'integration_runs.packets_included');
+  if (!parsedIds.ok) {
+    return mcfError('multi-claude integrate', ERR.DB_ERROR, parsedIds.error, { integration_run_id: run.integration_run_id });
+  }
+  const packetIds = parsedIds.value;
+  const shouldRollbackPackets = run.status === 'integrating';
+  const affectedPacketIds = shouldRollbackPackets ? packetIds : [];
   const now = nowISO();
 
-  db.transaction(() => {
-    // Roll back packets to verified
-    for (const pid of packetIds) {
-      db.prepare(`UPDATE packets SET status = 'verified', updated_at = ? WHERE packet_id = ?`).run(now, pid);
+  try {
+    db.transaction(() => {
+      if (shouldRollbackPackets) {
+        const rollbackPacket = db.prepare(
+          `UPDATE packets SET status = 'verified', updated_at = ? WHERE packet_id = ? AND status = 'integrating'`,
+        );
+        const logTransition = db.prepare(`
+          INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
+          VALUES (?, 'packet', ?, 'integrating', 'verified', 'integrator', ?, 'integration failed — rollback', ?)
+        `);
+
+        for (const pid of packetIds) {
+          const res = rollbackPacket.run(now, pid);
+          if (res.changes !== 1) {
+            throw new PacketStateMismatchError(pid, 'integrating');
+          }
+          logTransition.run(generateId('tr'), pid, integrator, now);
+        }
+      }
+
+      db.prepare(`UPDATE integration_runs SET status = 'failed', completed_at = ? WHERE integration_run_id = ?`).run(now, run.integration_run_id);
+
+      // Return feature to in_progress
+      db.prepare(`UPDATE features SET status = 'in_progress', updated_at = ? WHERE feature_id = ?`).run(now, featureId);
       db.prepare(`
         INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
-        VALUES (?, 'packet', ?, 'integrating', 'verified', 'integrator', ?, 'integration failed — rollback', ?)
-      `).run(generateId('tr'), pid, integrator, now);
+        VALUES (?, 'feature', ?, 'verifying', 'in_progress', 'integrator', ?, 'integration failed', ?)
+      `).run(generateId('tr'), featureId, integrator, now);
+    })();
+  } catch (err) {
+    if (err instanceof PacketStateMismatchError) {
+      return mcfError('multi-claude integrate', ERR.INVALID_STATE, err.message, {
+        packet_id: err.packetId,
+        expected_status: err.expectedStatus,
+      });
     }
-
-    db.prepare(`UPDATE integration_runs SET status = 'failed', completed_at = ? WHERE integration_run_id = ?`).run(now, run.integration_run_id);
-
-    // Return feature to in_progress
-    db.prepare(`UPDATE features SET status = 'in_progress', updated_at = ? WHERE feature_id = ?`).run(now, featureId);
-    db.prepare(`
-      INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
-      VALUES (?, 'feature', ?, 'verifying', 'in_progress', 'integrator', ?, 'integration failed', ?)
-    `).run(generateId('tr'), featureId, integrator, now);
-  })();
+    throw err;
+  }
 
   return {
     ok: true,
     command: 'multi-claude integrate --action fail',
-    result: { integration_run_id: run.integration_run_id, status: 'failed', packets_affected: packetIds.length },
-    transitions: packetIds.map(id => ({ entity_type: 'packet' as const, entity_id: id, from_state: 'integrating', to_state: 'verified' })),
+    result: { integration_run_id: run.integration_run_id, status: 'failed', packets_affected: affectedPacketIds.length },
+    transitions: affectedPacketIds.map(id => ({ entity_type: 'packet' as const, entity_id: id, from_state: 'integrating', to_state: 'verified' })),
   };
 }
 

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi, timeAgo } from '../hooks/useApi';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useActions } from '../hooks/useActions';
 import { QueueActionMenu } from '../components/actions/QueueActionMenu';
 import { ClaimDialog } from '../components/actions/ClaimDialog';
@@ -14,6 +15,7 @@ import type { QueueListItem, RoutingLane, OperatorAction } from '../lib/types';
 const LANES: RoutingLane[] = ['reviewer', 'approver', 'recovery', 'escalated_review'];
 
 export function QueuePage() {
+  useDocumentTitle('Queue - Control Plane Monitor');
   const [laneFilter, setLaneFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [claimedFilter, setClaimedFilter] = useState<string>('');
@@ -194,7 +196,10 @@ export function QueuePage() {
             open={dialogState.action === 'claim'}
             queueItemId={dialogState.queueItemId}
             onClose={closeDialog}
-            onConfirm={async () => { await actions.claim(dialogState.queueItemId); closeDialog(); }}
+            onConfirm={async () => {
+              const result = await actions.claim(dialogState.queueItemId);
+              if (result.ok) closeDialog();
+            }}
             submitting={actions.state.pending}
             error={actions.state.lastError}
           />
@@ -202,7 +207,10 @@ export function QueuePage() {
             open={dialogState.action === 'release'}
             queueItemId={dialogState.queueItemId}
             onClose={closeDialog}
-            onConfirm={async (reason) => { await actions.release(dialogState.queueItemId, reason); closeDialog(); }}
+            onConfirm={async (reason) => {
+              const result = await actions.release(dialogState.queueItemId, reason);
+              if (result.ok) closeDialog();
+            }}
             submitting={actions.state.pending}
             error={actions.state.lastError}
           />
@@ -210,7 +218,10 @@ export function QueuePage() {
             open={dialogState.action === 'defer'}
             queueItemId={dialogState.queueItemId}
             onClose={closeDialog}
-            onConfirm={async (reason, until) => { await actions.defer(dialogState.queueItemId, reason, until); closeDialog(); }}
+            onConfirm={async (reason, until) => {
+              const result = await actions.defer(dialogState.queueItemId, reason, until);
+              if (result.ok) closeDialog();
+            }}
             submitting={actions.state.pending}
             error={actions.state.lastError}
           />
@@ -218,7 +229,10 @@ export function QueuePage() {
             open={dialogState.action === 'requeue'}
             queueItemId={dialogState.queueItemId}
             onClose={closeDialog}
-            onConfirm={async (reason) => { await actions.requeue(dialogState.queueItemId, reason); closeDialog(); }}
+            onConfirm={async (reason) => {
+              const result = await actions.requeue(dialogState.queueItemId, reason);
+              if (result.ok) closeDialog();
+            }}
             submitting={actions.state.pending}
             error={actions.state.lastError}
           />
@@ -226,7 +240,10 @@ export function QueuePage() {
             open={dialogState.action === 'escalate'}
             queueItemId={dialogState.queueItemId}
             onClose={closeDialog}
-            onConfirm={async (reason, target) => { await actions.escalate(dialogState.queueItemId, reason, target); closeDialog(); }}
+            onConfirm={async (reason, target) => {
+              const result = await actions.escalate(dialogState.queueItemId, reason, target);
+              if (result.ok) closeDialog();
+            }}
             submitting={actions.state.pending}
             error={actions.state.lastError}
           />

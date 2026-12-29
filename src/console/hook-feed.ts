@@ -1,5 +1,6 @@
 import { openDb } from '../db/connection.js';
 import { nowISO } from '../lib/ids.js';
+import { isPlainObject, isStringArray, parseJsonOrDefault } from '../lib/json-parse.js';
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -87,14 +88,6 @@ function ensureTable(dbPath: string) {
   return db;
 }
 
-function parseJson<T>(raw: string, fallback: T): T {
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
 function rowToEvent(row: RawRow): HookFeedEvent {
   return {
     id: row.id,
@@ -104,12 +97,12 @@ function rowToEvent(row: RawRow): HookFeedEvent {
     featureId: row.feature_id,
     ruleMatched: row.rule_matched ?? null,
     action: row.action ?? null,
-    packets: parseJson<string[]>(row.packets_json, []),
+    packets: parseJsonOrDefault(row.packets_json, isStringArray, []),
     mode: row.mode as HookFeedEvent['mode'],
     operatorDecision: row.operator_decision as HookFeedEvent['operatorDecision'],
     executed: row.executed === 1,
     reason: row.reason ?? null,
-    conditions: parseJson<Record<string, unknown> | null>(row.conditions_json, null),
+    conditions: parseJsonOrDefault<Record<string, unknown> | null>(row.conditions_json, isPlainObject, null),
   };
 }
 

@@ -302,20 +302,35 @@ export function computeAllActions(
 export function computeActionAvailability(
   action: string,
   targetId: string,
-  runModel: RunModel,
+  runModel: RunModel | null,
   hookFeed: HookFeedResult,
 ): ActionAvailability {
+  const noRun = (targetType: ActionAvailability['targetType']): ActionAvailability => ({
+    action,
+    available: false,
+    reason: 'No active run found',
+    command: null,
+    preconditions: [{
+      check: 'Active run exists',
+      met: false,
+      detail: 'No active run model available',
+    }],
+    targetId,
+    targetType,
+  });
+
   switch (action) {
     case 'stop_run':
-      return computeStopRun(runModel);
+      return runModel ? computeStopRun(runModel) : noRun('run');
 
     case 'retry_packet':
-      return computeRetryPacket(targetId, runModel);
+      return runModel ? computeRetryPacket(targetId, runModel) : noRun('packet');
 
     case 'resume_run':
-      return computeResumeRun(runModel);
+      return runModel ? computeResumeRun(runModel) : noRun('run');
 
     case 'approve_gate': {
+      if (!runModel) return noRun('gate');
       // Parse targetId format: scopeType:scopeId:gateType
       const gate = runModel.gates.find(g => {
         const gateId = `${g.scopeType}:${g.scopeId}:${g.type}`;

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
@@ -23,9 +23,13 @@ import { planCommand } from '../src/commands/plan.js';
 import { blueprintCommand } from '../src/commands/blueprint.js';
 import { consoleCommand } from '../src/commands/console.js';
 import { handoffCommand } from '../src/handoff/cli/handoff-command.js';
+import { monitorCommand } from '../src/monitor/monitor-command.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8'));
+const pkgPath = existsSync(join(__dirname, '..', 'package.json'))
+  ? join(__dirname, '..', 'package.json')
+  : join(__dirname, '..', '..', 'package.json');
+const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as { version: string };
 
 const program = new Command();
 
@@ -55,5 +59,6 @@ program.addCommand(planCommand());
 program.addCommand(blueprintCommand());
 program.addCommand(consoleCommand());
 program.addCommand(handoffCommand());
+program.addCommand(monitorCommand());
 
 program.parse();
