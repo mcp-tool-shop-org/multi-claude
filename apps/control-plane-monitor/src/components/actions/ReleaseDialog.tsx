@@ -2,7 +2,7 @@
  * ReleaseDialog — Release claim with optional reason.
  */
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ActionDialog } from './ActionDialog';
 
 interface ReleaseDialogProps {
@@ -16,6 +16,7 @@ interface ReleaseDialogProps {
 
 export function ReleaseDialog({ open, queueItemId, onClose, onConfirm, submitting, error }: ReleaseDialogProps) {
   const [reason, setReason] = useState('');
+  const reasonId = useId();
 
   return (
     <ActionDialog
@@ -26,19 +27,25 @@ export function ReleaseDialog({ open, queueItemId, onClose, onConfirm, submittin
       submitting={submitting}
       error={error}
       submitLabel="Release"
-      submitColor="bg-amber-600 hover:bg-amber-500"
+      submitColor="bg-action-amber hover:bg-action-amber-hover"
     >
-      <p className="text-xs text-gray-400">
-        Release your claim on <span className="font-mono text-gray-300">{queueItemId.slice(0, 12)}</span>.
+      <p className="text-xs text-muted">
+        Release your claim on <span className="font-mono text-gray-200">{queueItemId.slice(0, 12)}</span>.
         The item returns to pending.
       </p>
-      <input
-        type="text"
-        placeholder="Reason (optional)"
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        className="w-full bg-surface-900 border border-surface-600 rounded px-2 py-1.5 text-xs text-gray-300 placeholder-gray-600"
-      />
+      <div className="space-y-1">
+        <label htmlFor={reasonId} className="block text-xs text-gray-300">
+          Reason (optional)
+        </label>
+        <input
+          id={reasonId}
+          type="text"
+          placeholder="Reason (optional)"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          className="control-input"
+        />
+      </div>
     </ActionDialog>
   );
 }
