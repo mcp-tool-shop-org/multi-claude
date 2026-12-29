@@ -10,21 +10,24 @@ const navItems = [
 export function Layout() {
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="border-b border-surface-600 px-4 py-3 flex items-center gap-6">
-        <h1 className="text-sm font-semibold text-gray-300 tracking-wide uppercase">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+      <header className="border-b border-surface-600 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <h1 className="text-sm font-semibold text-gray-200 tracking-wide uppercase">
           Control Plane Monitor
         </h1>
-        <nav className="flex gap-1">
+        <nav aria-label="Primary navigation" className="flex flex-wrap gap-1">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.to === '/'}
               className={({ isActive }) =>
-                `px-3 py-1.5 rounded text-xs font-medium transition-colors ${
+                `px-3 py-1.5 min-h-[24px] inline-flex items-center rounded text-xs font-medium transition-colors ${
                   isActive
                     ? 'bg-surface-700 text-gray-100'
-                    : 'text-gray-500 hover:text-gray-300 hover:bg-surface-800'
+                    : 'text-muted hover:text-gray-100 hover:bg-surface-800'
                 }`
               }
             >
@@ -32,11 +35,11 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="ml-auto text-xs text-gray-600">
+        <div className="ml-auto text-xs text-muted">
           read-only
         </div>
       </header>
-      <main className="flex-1 p-4 overflow-auto">
+      <main id="main-content" tabIndex={-1} className="flex-1 p-4 overflow-auto focus:outline-none">
         <Outlet />
       </main>
     </div>

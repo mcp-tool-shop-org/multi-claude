@@ -6,6 +6,7 @@
  */
 
 import type { MonitorCommandResponse, DecisionCommandResponse, DecisionAction } from '../types';
+import { getAuthHeaders } from './auth';
 
 const BASE = '';
 
@@ -15,7 +16,10 @@ async function postCommand(
 ): Promise<MonitorCommandResponse> {
   const res = await fetch(`${BASE}${url}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
     body: JSON.stringify(body),
   });
   return res.json();
@@ -51,7 +55,10 @@ export async function decideItem(
 ): Promise<DecisionCommandResponse> {
   const res = await fetch(`/api/monitor/queue/${queueItemId}/decide`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
     body: JSON.stringify({ operatorId, action, reason }),
   });
   return res.json();

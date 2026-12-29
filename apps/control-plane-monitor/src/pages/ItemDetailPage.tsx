@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useApi, timeAgo, formatDuration } from '../hooks/useApi';
 import { useActions } from '../hooks/useActions';
@@ -40,9 +40,27 @@ export function ItemDetailPage() {
   const closeDialog = () => setOpenDialog(null);
   const closeDecisionDialog = () => setDecisionAction(null);
 
-  if (loading) return <div className="text-gray-500 text-sm">Loading item...</div>;
-  if (error) return <div className="text-red-400 text-sm">Error: {error}</div>;
-  if (!data) return <div className="text-gray-500 text-sm">Item not found</div>;
+  if (loading) {
+    return (
+      <div role="status" aria-live="polite" className="text-muted text-sm">
+        Loading item...
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div role="alert" className="text-red-400 text-sm">
+        Error: {error}
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div role="status" aria-live="polite" className="text-muted text-sm">
+        Item not found
+      </div>
+    );
+  }
 
   const decisionToastResult = decision.state.lastResult ? {
     ok: decision.state.lastResult.ok,
@@ -54,12 +72,14 @@ export function ItemDetailPage() {
   return (
     <div className="space-y-4">
       {/* ── 1. What's happening now ────────────────────────────── */}
-      <div className="flex items-center gap-3">
-        <Link to="/queue" className="text-xs text-gray-500 hover:text-gray-300">&larr; Queue</Link>
+      <div className="flex flex-wrap items-center gap-3">
+        <Link to="/queue" className="target-min text-xs text-muted hover:text-gray-100 rounded">
+          &larr; Queue
+        </Link>
         <span className="badge badge-blue">{data.status}</span>
         <span className="badge badge-gray">{data.priorityClass}</span>
-        <span className="text-xs text-gray-500">{data.role}</span>
-        <span className="text-xs text-gray-600 ml-auto">{timeAgo(data.createdAt)}</span>
+        <span className="text-xs text-muted">{data.role}</span>
+        <span className="text-xs text-muted ml-auto">{timeAgo(data.createdAt)}</span>
       </div>
 
       <Situation data={data} />
@@ -76,7 +96,7 @@ export function ItemDetailPage() {
 
       {/* ── 3. What I can do next ─────────────────────────────── */}
       <div className="card">
-        <h3 className="text-xs text-gray-500 uppercase tracking-wider mb-2">Actions</h3>
+        <h3 className="text-xs text-muted uppercase tracking-wider mb-2">Actions</h3>
         <ActionPanel
           actions={data.actions}
           onAction={handleAction}
@@ -89,11 +109,11 @@ export function ItemDetailPage() {
         <Collapsible title="Recent Activity" defaultOpen={data.timeline.length <= 5}>
           <div className="space-y-1">
             {data.timeline.map((ev, i) => (
-              <div key={i} className="flex items-center gap-3 text-xs">
-                <span className="text-gray-600 w-16 shrink-0 text-right">{timeAgo(ev.timestamp)}</span>
+              <div key={i} className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="text-muted w-16 shrink-0 text-right">{timeAgo(ev.timestamp)}</span>
                 <span className={`badge ${sourceBadgeClass(ev.source)}`}>{ev.source}</span>
-                <span className="text-gray-300">{ev.kind}</span>
-                <span className="text-gray-500 truncate">{ev.detail}</span>
+                <span className="text-gray-200">{ev.kind}</span>
+                <span className="text-muted truncate">{ev.detail}</span>
               </div>
             ))}
           </div>
@@ -107,11 +127,11 @@ export function ItemDetailPage() {
         {data.routing.routeHistory.length > 0 && (
           <div className="mt-2 space-y-0.5">
             {data.routing.routeHistory.map((r) => (
-              <div key={r.routeId} className="text-xs text-gray-400 flex gap-2">
-                <span className="text-gray-600">{timeAgo(r.routedAt)}</span>
+              <div key={r.routeId} className="text-xs text-gray-300 flex flex-wrap gap-2">
+                <span className="text-muted">{timeAgo(r.routedAt)}</span>
                 <span>{r.lane}</span>
-                <span className="text-gray-600">{r.reasonCode}</span>
-                <span className={r.status === 'active' ? 'text-green-400' : 'text-gray-500'}>{r.status}</span>
+                <span className="text-muted">{r.reasonCode}</span>
+                <span className={r.status === 'active' ? 'text-green-400' : 'text-muted'}>{r.status}</span>
               </div>
             ))}
           </div>
@@ -127,10 +147,10 @@ export function ItemDetailPage() {
             <KV label="Expires" value={timeAgo(data.supervisor.activeClaim.expiresAt)} />
           </div>
         ) : (
-          <div className="text-xs text-gray-600">No active claim</div>
+          <div className="text-xs text-muted">No active claim</div>
         )}
         {data.supervisor.claimHistory.length > 1 && (
-          <div className="mt-2 text-xs text-gray-500">
+          <div className="mt-2 text-xs text-muted">
             {data.supervisor.claimHistory.length} total claims
           </div>
         )}
@@ -142,7 +162,7 @@ export function ItemDetailPage() {
           {data.outcome.finalAction && <KV label="Action" value={data.outcome.finalAction} />}
           {data.outcome.resolutionQuality && <KV label="Quality" value={data.outcome.resolutionQuality} />}
           {data.outcome.durationMs != null && <KV label="Duration" value={formatDuration(data.outcome.durationMs)} />}
-          <div className="grid grid-cols-4 gap-2 mt-2 text-xs text-gray-400">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mt-2 text-xs text-gray-300">
             <div>Claims: {data.outcome.claimCount}</div>
             <div>Defers: {data.outcome.deferCount}</div>
             <div>Reroutes: {data.outcome.rerouteCount}</div>
@@ -157,7 +177,7 @@ export function ItemDetailPage() {
         {data.handoffSummary && <KV label="Summary" value={data.handoffSummary} />}
         {data.intervention.laneHealth && (
           <div className="flex items-center gap-2 mt-1">
-            <span className="text-xs text-gray-500">Lane health:</span>
+            <span className="text-xs text-muted">Lane health:</span>
             <HealthBadge state={data.intervention.laneHealth} />
           </div>
         )}
@@ -318,7 +338,7 @@ function Situation({ data }: { data: ItemDetailView }) {
       {state.length > 0 && (
         <div>
           {state.map((s, i) => (
-            <div key={i} className={`text-sm ${i === 0 ? 'text-gray-200' : 'text-gray-400'}`}>{s}</div>
+            <div key={i} className={`text-sm ${i === 0 ? 'text-gray-200' : 'text-gray-300'}`}>{s}</div>
           ))}
         </div>
       )}
@@ -350,17 +370,27 @@ function Collapsible({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const panelId = useId();
 
   return (
     <div className="card">
       <button
-        className="w-full flex items-center justify-between text-xs text-gray-500 uppercase tracking-wider"
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="w-full min-h-[24px] py-1 flex items-center justify-between text-xs text-muted uppercase tracking-wider hover:text-gray-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
         onClick={() => setOpen(!open)}
       >
         {title}
-        <span className="text-gray-600">{open ? '\u25B2' : '\u25BC'}</span>
+        <span aria-hidden="true" className="text-muted">
+          {open ? '\u25B2' : '\u25BC'}
+        </span>
       </button>
-      {open && <div className="mt-2 space-y-1">{children}</div>}
+      {open && (
+        <div id={panelId} className="mt-2 space-y-1">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -369,9 +399,9 @@ function Collapsible({
 
 function KV({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex gap-2 text-xs">
-      <span className="text-gray-500 w-20 shrink-0">{label}</span>
-      <span className={`text-gray-300 ${mono ? 'font-mono' : ''}`}>{value}</span>
+    <div className="flex flex-wrap gap-2 text-xs">
+      <span className="text-muted w-20 shrink-0">{label}</span>
+      <span className={`text-gray-200 ${mono ? 'font-mono break-all' : ''}`}>{value}</span>
     </div>
   );
 }

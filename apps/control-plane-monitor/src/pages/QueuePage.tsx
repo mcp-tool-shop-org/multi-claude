@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi, timeAgo } from '../hooks/useApi';
 import { useActions } from '../hooks/useActions';
@@ -17,6 +17,9 @@ export function QueuePage() {
   const [laneFilter, setLaneFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [claimedFilter, setClaimedFilter] = useState<string>('');
+  const laneSelectId = useId();
+  const statusSelectId = useId();
+  const claimedSelectId = useId();
 
   const params = new URLSearchParams();
   if (laneFilter) params.set('lane', laneFilter);
@@ -39,64 +42,91 @@ export function QueuePage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <h2 className="text-xs text-gray-500 uppercase tracking-wider">Queue</h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-xs text-muted uppercase tracking-wider">Queue</h2>
 
         {/* Filters */}
-        <select
-          value={laneFilter}
-          onChange={(e) => setLaneFilter(e.target.value)}
-          className="bg-surface-800 border border-surface-600 rounded px-2 py-1 text-xs text-gray-300"
-        >
-          <option value="">All lanes</option>
-          {LANES.map((l) => <option key={l} value={l}>{l}</option>)}
-        </select>
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={laneSelectId} className="text-xs text-muted">
+            Lane
+          </label>
+          <select
+            id={laneSelectId}
+            value={laneFilter}
+            onChange={(e) => setLaneFilter(e.target.value)}
+            className="control-select"
+          >
+            <option value="">All lanes</option>
+            {LANES.map((l) => <option key={l} value={l}>{l}</option>)}
+          </select>
+        </div>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="bg-surface-800 border border-surface-600 rounded px-2 py-1 text-xs text-gray-300"
-        >
-          <option value="">All statuses</option>
-          <option value="pending">pending</option>
-          <option value="claimed">claimed</option>
-          <option value="deferred">deferred</option>
-          <option value="completed">completed</option>
-        </select>
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={statusSelectId} className="text-xs text-muted">
+            Status
+          </label>
+          <select
+            id={statusSelectId}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="control-select"
+          >
+            <option value="">All statuses</option>
+            <option value="pending">pending</option>
+            <option value="claimed">claimed</option>
+            <option value="deferred">deferred</option>
+            <option value="completed">completed</option>
+          </select>
+        </div>
 
-        <select
-          value={claimedFilter}
-          onChange={(e) => setClaimedFilter(e.target.value)}
-          className="bg-surface-800 border border-surface-600 rounded px-2 py-1 text-xs text-gray-300"
-        >
-          <option value="">Claimed: any</option>
-          <option value="true">Claimed</option>
-          <option value="false">Unclaimed</option>
-        </select>
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={claimedSelectId} className="text-xs text-muted">
+            Claimed
+          </label>
+          <select
+            id={claimedSelectId}
+            value={claimedFilter}
+            onChange={(e) => setClaimedFilter(e.target.value)}
+            className="control-select"
+          >
+            <option value="">Claimed: any</option>
+            <option value="true">Claimed</option>
+            <option value="false">Unclaimed</option>
+          </select>
+        </div>
 
         {data && (
-          <span className="ml-auto text-xs text-gray-600">{data.length} items</span>
+          <span className="ml-auto text-xs text-muted">{data.length} items</span>
         )}
       </div>
 
-      {loading && <div className="text-gray-500 text-sm">Loading queue...</div>}
-      {error && <div className="text-red-400 text-sm">Error: {error}</div>}
+      {loading && (
+        <div role="status" aria-live="polite" className="text-muted text-sm">
+          Loading queue...
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="text-red-400 text-sm">
+          Error: {error}
+        </div>
+      )}
 
       {data && (
         <div className="card p-0 overflow-x-auto">
           <table className="w-full text-xs">
+            <caption className="sr-only">Queue items</caption>
             <thead>
-              <tr className="border-b border-surface-600 text-gray-500">
-                <th className="text-left px-3 py-2 font-medium">ID</th>
-                <th className="text-left px-3 py-2 font-medium">Role</th>
-                <th className="text-left px-3 py-2 font-medium">Priority</th>
-                <th className="text-left px-3 py-2 font-medium">Status</th>
-                <th className="text-left px-3 py-2 font-medium">Lane</th>
-                <th className="text-left px-3 py-2 font-medium">Claimant</th>
-                <th className="text-left px-3 py-2 font-medium">Flow</th>
-                <th className="text-left px-3 py-2 font-medium">Outcome</th>
-                <th className="text-left px-3 py-2 font-medium">Age</th>
-                <th className="text-left px-3 py-2 font-medium">Actions</th>
+              <tr className="border-b border-surface-600 text-muted">
+                <th scope="col" className="text-left px-3 py-2 font-medium">ID</th>
+                <th scope="col" className="text-left px-3 py-2 font-medium">Role</th>
+                <th scope="col" className="text-left px-3 py-2 font-medium">Priority</th>
+                <th scope="col" className="text-left px-3 py-2 font-medium">Status</th>
+                <th scope="col" className="text-left px-3 py-2 font-medium">Lane</th>
+                <th scope="col" className="text-left px-3 py-2 font-medium">Claimant</th>
+                <th scope="col" className="text-left px-3 py-2 font-medium">Flow</th>
+                <th scope="col" className="text-left px-3 py-2 font-medium">Outcome</th>
+                <th scope="col" className="text-left px-3 py-2 font-medium">Age</th>
+                <th scope="col" className="text-left px-3 py-2 font-medium">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -105,20 +135,20 @@ export function QueuePage() {
                   <td className="px-3 py-2">
                     <Link
                       to={`/items/${item.queueItemId}`}
-                      className="text-blue-400 hover:text-blue-300 font-mono"
+                      className="target-min text-blue-400 hover:text-blue-300 font-mono rounded"
                     >
                       {item.queueItemId.slice(0, 8)}
                     </Link>
                   </td>
-                  <td className="px-3 py-2 text-gray-300">{item.role}</td>
+                  <td className="px-3 py-2 text-gray-200">{item.role}</td>
                   <td className="px-3 py-2">
                     <PriorityBadge priority={item.priorityClass} />
                   </td>
                   <td className="px-3 py-2">
                     <StatusBadge status={item.status} />
                   </td>
-                  <td className="px-3 py-2 text-gray-400">{item.lane ?? '—'}</td>
-                  <td className="px-3 py-2 text-gray-400 font-mono">
+                  <td className="px-3 py-2 text-gray-300">{item.lane ?? '—'}</td>
+                  <td className="px-3 py-2 text-gray-300 font-mono">
                     {item.claimant ? item.claimant.slice(0, 12) : '—'}
                   </td>
                   <td className="px-3 py-2">
@@ -130,10 +160,10 @@ export function QueuePage() {
                         {item.outcomeStatus}
                       </span>
                     ) : (
-                      <span className="text-gray-600">—</span>
+                      <span className="text-muted">—</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-gray-500 whitespace-nowrap">
+                  <td className="px-3 py-2 text-muted whitespace-nowrap">
                     {timeAgo(item.createdAt)}
                   </td>
                   <td className="px-3 py-2">
@@ -147,7 +177,7 @@ export function QueuePage() {
               ))}
               {data.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="px-3 py-8 text-center text-gray-600">
+                  <td colSpan={10} className="px-3 py-8 text-center text-muted">
                     No items match filters
                   </td>
                 </tr>
@@ -234,9 +264,9 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 function FlowIndicators({ overflow, starved }: { overflow: boolean; starved: boolean }) {
-  if (!overflow && !starved) return <span className="text-gray-600">—</span>;
+  if (!overflow && !starved) return <span className="text-muted">—</span>;
   return (
-    <span className="flex gap-1">
+    <span className="flex flex-wrap gap-1">
       {overflow && <span className="badge badge-red">overflow</span>}
       {starved && <span className="badge badge-amber">starved</span>}
     </span>

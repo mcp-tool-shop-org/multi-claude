@@ -5,7 +5,7 @@
  * and requires a reason before submission.
  */
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ActionDialog } from './ActionDialog';
 import type { DecisionAction } from '../../lib/types';
 
@@ -24,22 +24,22 @@ const ACTION_META: Record<DecisionAction, { label: string; description: string; 
   'approve': {
     label: 'Approve',
     description: 'Approve this item for forward motion.',
-    color: 'bg-green-600 hover:bg-green-500',
+    color: 'bg-action-green hover:bg-action-green-hover',
   },
   'reject': {
     label: 'Reject',
     description: 'Reject this item. No forward motion.',
-    color: 'bg-red-600 hover:bg-red-500',
+    color: 'bg-red-600 hover:bg-action-red',
   },
   'request-recovery': {
     label: 'Request Recovery',
     description: 'Escalate to recovery path for remediation.',
-    color: 'bg-amber-600 hover:bg-amber-500',
+    color: 'bg-action-amber hover:bg-action-amber-hover',
   },
   'needs-review': {
     label: 'Needs Review',
     description: 'Return to review for deeper inspection.',
-    color: 'bg-blue-600 hover:bg-blue-500',
+    color: 'bg-blue-600 hover:bg-action-blue',
   },
 };
 
@@ -48,6 +48,7 @@ export function DecisionDialog({
   onClose, onConfirm, submitting, error,
 }: DecisionDialogProps) {
   const [reason, setReason] = useState('');
+  const reasonId = useId();
 
   if (!action) return null;
 
@@ -62,26 +63,35 @@ export function DecisionDialog({
       onSubmit={() => {
         if (canSubmit) onConfirm(reason);
       }}
-      submitting={submitting || !canSubmit}
+      submitting={submitting}
+      submitDisabled={!canSubmit}
       error={error}
       submitLabel={meta.label}
       submitColor={meta.color}
     >
-      <p className="text-xs text-gray-400">{meta.description}</p>
-      <p className="text-xs text-gray-400">
-        Item: <span className="font-mono text-gray-300">{queueItemId.slice(0, 12)}</span>
+      <p className="text-xs text-muted">{meta.description}</p>
+      <p className="text-xs text-muted">
+        Item: <span className="font-mono text-gray-200">{queueItemId.slice(0, 12)}</span>
       </p>
-      <div className="text-xs text-gray-500 bg-surface-900 rounded px-2 py-1">
-        Evidence fingerprint: <span className="font-mono text-gray-400">{evidenceFingerprint.slice(0, 16)}...</span>
+      <div className="text-xs text-muted bg-surface-900 rounded px-2 py-1">
+        Evidence fingerprint: <span className="font-mono text-gray-300">{evidenceFingerprint.slice(0, 16)}...</span>
       </div>
-      <input
-        type="text"
-        placeholder="Reason (required)"
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        className="w-full bg-surface-900 border border-surface-600 rounded px-2 py-1.5 text-xs text-gray-300 placeholder-gray-600"
-        autoFocus
-      />
+      <div className="space-y-1">
+        <label htmlFor={reasonId} className="block text-xs text-gray-300">
+          Reason <span className="text-red-400" aria-hidden="true">*</span>
+        </label>
+        <input
+          id={reasonId}
+          type="text"
+          required
+          aria-required="true"
+          placeholder="Reason (required)"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          className="control-input"
+          autoFocus
+        />
+      </div>
     </ActionDialog>
   );
 }
