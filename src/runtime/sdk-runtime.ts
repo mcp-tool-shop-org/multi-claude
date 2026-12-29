@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { WorkerConfig, WorkerSessionResult, WorkerSessionHandle, StopReason } from './types.js';
@@ -25,29 +25,57 @@ export type ToolPermissionDecision =
 
 /**
  * Resolve a target path to its canonical real path, resolving the nearest existing
- * ancestor via realpathSync so symlink escapes are caught even for not-yet-created files.
+ * ancestor via realpathSync and following dangling symlinks via lstatSync + readlinkSync
+ * so symlink escapes are caught even for not-yet-created files.
  */
-function resolveCanonicalPath(targetPath: string, baseDir: string): string | null {
+function resolveCanonicalPath(targetPath: string, baseDir: string, depth = 0): string | null {
   if (!targetPath || targetPath.includes('\0')) return null;
   const absolute = resolve(baseDir, targetPath);
 
-  // Walk upward until we find an existing ancestor to resolve symlinks cleanly
   const tail: string[] = [];
   let current = absolute;
-  while (!existsSync(current)) {
-    const parent = dirname(current);
-    if (parent === current) {
-      return absolute;
+  while (true) {
+    let st;
+    try {
+      st = lstatSync(current);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === 'ELOOP') return null;
+      if (code === 'ENOENT') {
+        const parent = dirname(current);
+        if (parent === current) {
+          return tail.length > 0 ? resolve(current, ...tail) : current;
+        }
+        tail.unshift(current.slice(parent.length).replace(/^[/\\]+/, ''));
+        current = parent;
+        continue;
+      }
+      return null;
     }
-    tail.unshift(current.slice(parent.length).replace(/^[/\\]+/, ''));
-    current = parent;
-  }
 
-  try {
-    const realAncestor = realpathSync(current);
-    return tail.length > 0 ? resolve(realAncestor, ...tail) : realAncestor;
-  } catch {
-    return null;
+    if (st.isSymbolicLink()) {
+      try {
+        const realAncestor = realpathSync(current);
+        return tail.length > 0 ? resolve(realAncestor, ...tail) : realAncestor;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ELOOP' || depth >= 16) return null;
+        try {
+          const linkTarget = readlinkSync(current);
+          const chased = resolveCanonicalPath(linkTarget, dirname(current), depth + 1);
+          if (!chased) return null;
+          return tail.length > 0 ? resolve(chased, ...tail) : chased;
+        } catch {
+          return null;
+        }
+      }
+    }
+
+    try {
+      const realAncestor = realpathSync(current);
+      return tail.length > 0 ? resolve(realAncestor, ...tail) : realAncestor;
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -112,6 +140,290 @@ function recordDeniedToolCall(
   }
 }
 
+interface ShellToken {
+  kind: 'word' | 'redir' | 'op';
+  value: string;
+  quotedStart: boolean;
+  hasVarExpansion: boolean;
+}
+
+const SAFE_DEVICE_PATHS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr']);
+const FORBIDDEN_ENV_VAR_RE =
+  /^\$(?:HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMPDIR|TEMP|TMP|OLDPWD|WINDIR|SYSTEMROOT|PROGRAMDATA|XDG_[A-Z0-9_]*)\b|^\$\{(?:HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMPDIR|TEMP|TMP|OLDPWD|WINDIR|SYSTEMROOT|PROGRAMDATA|XDG_[A-Z0-9_]*)(?:[:\-+?=}%#]|\})/i;
+const WINDOWS_ENV_VAR_RE =
+  /%(?:USERPROFILE|APPDATA|LOCALAPPDATA|TEMP|TMP|WINDIR|SYSTEMROOT|PROGRAMDATA)%/i;
+
+function isAbsolutePathLike(candidate: string): boolean {
+  if (!candidate) return false;
+  if (candidate.startsWith('/') || candidate.startsWith('\\')) return true;
+  if (/^[A-Za-z]:[/\\]/.test(candidate)) return true;
+  return false;
+}
+
+function isAllowedWorkspacePath(
+  ctx: ToolPermissionContext,
+  candidate: string,
+  canonicalOutputDir: string | null,
+): { ok: true } | { ok: false; reason: string } {
+  if (SAFE_DEVICE_PATHS.has(candidate)) return { ok: true };
+  const canonical = resolveCanonicalPath(candidate, ctx.worktreePath);
+  if (!canonical) {
+    return { ok: false, reason: `Could not safely resolve path '${candidate}'` };
+  }
+  if (isForbiddenControlStatePath(canonical, canonicalOutputDir)) {
+    return { ok: false, reason: `Access to multi-claude control state '${candidate}' is prohibited` };
+  }
+  if (!isWithinDirectory(canonical, ctx.worktreePath) && !isWithinDirectory(canonical, ctx.outputDir)) {
+    return { ok: false, reason: `Path '${candidate}' escapes allowed worktree and output directory` };
+  }
+  return { ok: true };
+}
+
+/**
+ * Linear-time single-pass POSIX shell tokenizer for Bash policy checks.
+ * Strips quotes and escapes while concatenating adjacent segments so obfuscations
+ * like `/e"t"c/passwd` or `m'u'lti-claude` are evaluated in their unquoted form.
+ * Rejects command/process substitutions, backticks, ANSI-C quoting (`$'...'`),
+ * and indirect parameter expansions (`${!...}`).
+ */
+function tokenizeBashForPolicy(
+  command: string,
+): { ok: true; tokens: ShellToken[] } | { ok: false; reason: string } {
+  // Remove POSIX line continuations (`\\\n`)
+  const src = command.replace(/\\\r?\n/g, '');
+  const tokens: ShellToken[] = [];
+  let i = 0;
+
+  while (i < src.length) {
+    const ch = src[i]!;
+    if (ch === ' ' || ch === '\t' || ch === '\r') {
+      i++;
+      continue;
+    }
+
+    // Comment to end of line
+    if (ch === '#') {
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+
+    // Command separators
+    if (ch === '\n' || ch === ';') {
+      tokens.push({ kind: 'op', value: ';', quotedStart: false, hasVarExpansion: false });
+      i++;
+      continue;
+    }
+    if ((ch === '&' || ch === '|') && src[i + 1] === ch) {
+      tokens.push({ kind: 'op', value: ch + ch, quotedStart: false, hasVarExpansion: false });
+      i += 2;
+      continue;
+    }
+    if (ch === '|') {
+      tokens.push({ kind: 'op', value: '|', quotedStart: false, hasVarExpansion: false });
+      i++;
+      continue;
+    }
+
+    // Process substitution `<(...)` / `>(...)`
+    if ((ch === '<' || ch === '>') && src[i + 1] === '(') {
+      return { ok: false, reason: 'Process substitution in Bash commands is prohibited' };
+    }
+
+    // Redirection operators: optional single fd digit before `<` or `>`, plus `>`, `>>`, `>|`, `&>`, `&>>`, `<>`, `<`, `<<`, `<<<`, `>&`
+    if (
+      ch === '>' ||
+      ch === '<' ||
+      (ch === '&' && src[i + 1] === '>') ||
+      ((ch === '1' || ch === '2') && (src[i + 1] === '>' || src[i + 1] === '<'))
+    ) {
+      let op = '';
+      if (ch === '&' || ch === '1' || ch === '2') {
+        op += ch;
+        i++;
+      }
+      const r = src[i]!;
+      op += r;
+      i++;
+      if (r === '>') {
+        if (src[i] === '>' || src[i] === '|' || src[i] === '&') {
+          op += src[i]!;
+          i++;
+        }
+      } else if (r === '<') {
+        if (src[i] === '>') {
+          op += src[i]!;
+          i++;
+        } else if (src[i] === '<') {
+          op += src[i]!;
+          i++;
+          if (src[i] === '<' || src[i] === '-') {
+            op += src[i]!;
+            i++;
+          }
+        }
+      }
+      tokens.push({ kind: 'redir', value: op, quotedStart: false, hasVarExpansion: false });
+      continue;
+    }
+
+    if (ch === '&') {
+      tokens.push({ kind: 'op', value: '&', quotedStart: false, hasVarExpansion: false });
+      i++;
+      continue;
+    }
+    if (ch === '(' || ch === ')') {
+      tokens.push({ kind: 'op', value: ch, quotedStart: false, hasVarExpansion: false });
+      i++;
+      continue;
+    }
+
+    // Word token (concatenating adjacent unquoted / single-quoted / double-quoted parts)
+    let value = '';
+    const quotedStart = ch === '"' || ch === "'";
+    let hasVarExpansion = false;
+    let quote: 'none' | 'single' | 'double' = 'none';
+
+    while (i < src.length) {
+      const c = src[i]!;
+      if (quote === 'none') {
+        if (
+          c === ' ' ||
+          c === '\t' ||
+          c === '\r' ||
+          c === '\n' ||
+          c === ';' ||
+          c === '|' ||
+          c === '&' ||
+          c === '<' ||
+          c === '>' ||
+          c === '(' ||
+          c === ')'
+        ) {
+          break;
+        }
+        if (c === "'") {
+          quote = 'single';
+          i++;
+          continue;
+        }
+        if (c === '"') {
+          quote = 'double';
+          i++;
+          continue;
+        }
+        if (c === '`') {
+          return { ok: false, reason: 'Backtick command substitution in Bash commands is prohibited' };
+        }
+        if (c === '$') {
+          const next = src[i + 1];
+          if (next === '(') {
+            return { ok: false, reason: 'Command substitution $() in Bash commands is prohibited' };
+          }
+          if (next === "'" || next === '"') {
+            return { ok: false, reason: 'ANSI-C / locale quoting in Bash commands is prohibited' };
+          }
+          if (next === '{' && src[i + 2] === '!') {
+            return { ok: false, reason: 'Indirect variable expansion in Bash commands is prohibited' };
+          }
+          const slice = src.slice(i);
+          if (FORBIDDEN_ENV_VAR_RE.test(slice)) {
+            return { ok: false, reason: 'Host environment variable expansion outside the worktree is prohibited' };
+          }
+          hasVarExpansion = true;
+        }
+        if (c === '\\') {
+          if (i + 1 < src.length) {
+            value += src[i + 1]!;
+            i += 2;
+          } else {
+            i++;
+          }
+          continue;
+        }
+        value += c;
+        i++;
+      } else if (quote === 'single') {
+        if (c === "'") {
+          quote = 'none';
+          i++;
+          continue;
+        }
+        value += c;
+        i++;
+      } else {
+        if (c === '"') {
+          quote = 'none';
+          i++;
+          continue;
+        }
+        if (c === '`') {
+          return { ok: false, reason: 'Backtick command substitution in Bash commands is prohibited' };
+        }
+        if (c === '$') {
+          const next = src[i + 1];
+          if (next === '(') {
+            return { ok: false, reason: 'Command substitution $() in Bash commands is prohibited' };
+          }
+          if (next === '{' && src[i + 2] === '!') {
+            return { ok: false, reason: 'Indirect variable expansion in Bash commands is prohibited' };
+          }
+          const slice = src.slice(i);
+          if (FORBIDDEN_ENV_VAR_RE.test(slice)) {
+            return { ok: false, reason: 'Host environment variable expansion outside the worktree is prohibited' };
+          }
+          hasVarExpansion = true;
+        }
+        if (c === '\\') {
+          const next = src[i + 1];
+          if (next === '"' || next === '\\' || next === '$' || next === '`') {
+            value += next;
+            i += 2;
+          } else {
+            value += c;
+            i++;
+          }
+          continue;
+        }
+        value += c;
+        i++;
+      }
+    }
+
+    if (quote !== 'none') {
+      return { ok: false, reason: 'Unclosed quote in Bash command is prohibited' };
+    }
+    if (WINDOWS_ENV_VAR_RE.test(value)) {
+      return { ok: false, reason: 'Host environment variable expansion outside the worktree is prohibited' };
+    }
+    tokens.push({ kind: 'word', value, quotedStart, hasVarExpansion });
+  }
+
+  return { ok: true, tokens };
+}
+
+function expandKnownVars(value: string, vars: Map<string, string>): string {
+  if (!value.includes('$') || vars.size === 0) return value;
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, braced, bare) => {
+    const name = braced ?? bare;
+    return vars.has(name) ? vars.get(name)! : m;
+  });
+}
+
+function extractEmbeddedAbsolutePaths(value: string): string[] {
+  const hits: string[] = [];
+  // Scan linearly for embedded quoted/delimited absolute Unix or Windows paths inside inline script strings.
+  const unixRe = /(?:^|[\s"'=;|&><(])(\/[A-Za-z0-9._~:/\\-]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = unixRe.exec(value)) !== null) {
+    hits.push(m[1]!);
+  }
+  const winRe = /(?:^|[\s"'=;|&><(])([A-Za-z]:[/\\][^\s"'=;|&><)]*)/g;
+  while ((m = winRe.exec(value)) !== null) {
+    hits.push(m[1]!);
+  }
+  return hits;
+}
+
 /**
  * Evaluate a `Bash` command string against the worker command policy.
  */
@@ -136,48 +448,145 @@ function evaluateBashCommand(
     };
   }
 
-  // Block multi-claude CLI self-invocation
-  if (/\bmulti-claude\b/i.test(trimmed)) {
-    return { allow: false, reason: 'Invoking multi-claude CLI from a worker session is prohibited' };
+  const parsed = tokenizeBashForPolicy(trimmed);
+  if (!parsed.ok) {
+    return { allow: false, reason: parsed.reason };
   }
 
-  // Block direct access to .multi-claude control DB or parent .multi-claude state
-  if (
-    /\.multi-claude[/\\](?:execution|runs)\.db/i.test(trimmed) ||
-    /(?:^|[\s"'=;|&><])\.\.[/\\]\.multi-claude\b/i.test(trimmed) ||
-    /\.\.[/\\]\.\.[/\\]/i.test(trimmed)
-  ) {
-    return { allow: false, reason: 'Access to parent .multi-claude control state is prohibited' };
-  }
+  const canonicalOutputDir = resolveCanonicalPath(ctx.outputDir, ctx.outputDir);
+  const vars = new Map<string, string>();
+  const tokens = parsed.tokens;
+  let atCommandStart = true;
 
-  // Block parent directory traversal segments in shell arguments/redirections
-  if (/(?:^|[\s"'=;|&><])\.\.(?:[/\\]|$)/i.test(trimmed)) {
-    return { allow: false, reason: 'Parent-directory traversal (..) in Bash commands is prohibited' };
-  }
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const tok = tokens[idx]!;
+    if (tok.kind === 'op') {
+      atCommandStart = true;
+      continue;
+    }
 
-  // Block common host-credential / home-directory escapes
-  if (
-    /(?:^|[\s"'=;|&><])~(?:[/\\]|$)/.test(trimmed) ||
-    /\$HOME\b|\$\{HOME\}|%USERPROFILE%|%APPDATA%/i.test(trimmed) ||
-    /(?:^|[\s"'=;|&><])\/(?:etc|root|home|Users|var|proc|sys)(?:\/|$)/i.test(trimmed) ||
-    /(?:^|[\s"'=;|&><])[A-Za-z]:[/\\](?:Users|Windows|ProgramData)\b/i.test(trimmed)
-  ) {
-    return { allow: false, reason: 'Access to host paths outside the worktree is prohibited' };
-  }
+    if (tok.kind === 'redir') {
+      const next = tokens[idx + 1];
+      if (!next || next.kind !== 'word') {
+        continue;
+      }
+      idx++;
+      const expandedTarget = expandKnownVars(next.value, vars);
+      if (tok.value.endsWith('&') && /^\d+$/.test(expandedTarget)) {
+        continue; // fd duplication like 2>&1
+      }
+      if (next.value.startsWith('&') && /^&\d+$/.test(expandedTarget)) {
+        continue;
+      }
+      if (expandedTarget === '/dev/null') continue;
+      if (expandedTarget.includes('$') && next.hasVarExpansion) {
+        return { allow: false, reason: `Dynamic variable redirection target '${next.value}' is prohibited` };
+      }
+      if (/^~[^/\\]*(?:[/\\]|$)/.test(expandedTarget) && !next.quotedStart) {
+        return { allow: false, reason: `Shell redirection target '${expandedTarget}' escapes allowed workspace` };
+      }
+      if (/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(expandedTarget)) {
+        return { allow: false, reason: `Shell redirection target '${expandedTarget}' escapes allowed workspace` };
+      }
+      const check = isAllowedWorkspacePath(ctx, expandedTarget, canonicalOutputDir);
+      if (!check.ok) {
+        return { allow: false, reason: `Shell redirection target '${expandedTarget}' escapes allowed workspace` };
+      }
+      continue;
+    }
 
-  // Block output redirections targeting absolute paths outside worktree/outputDir
-  const redirRegex = />{1,2}\s*(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))/g;
-  let match: RegExpExecArray | null;
-  while ((match = redirRegex.exec(trimmed)) !== null) {
-    const target = match[1] ?? match[2] ?? match[3];
-    if (!target || target === '/dev/null' || target.startsWith('&')) continue;
-    const canonical = resolveCanonicalPath(target, ctx.worktreePath);
+    const rawVal = tok.value;
+    const expanded = expandKnownVars(rawVal, vars);
+
+    // Track simple shell variable assignments (`VAR=VALUE`) before commands so `x=/etc; cat $x/passwd` is caught.
+    const assignMatch = expanded.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+    if (assignMatch && atCommandStart) {
+      vars.set(assignMatch[1]!, assignMatch[2]!);
+    }
+
+    // Block multi-claude CLI self-invocation even after quoting/escaping obfuscation,
+    // while allowing legitimate file paths that merely live under `.multi-claude/worktrees/<id>/`.
+    if (atCommandStart) {
+      const baseCmd = expanded.replace(/^.*[/\\]/, '');
+      if (/^multi-claude(?:\.(?:js|mjs|cjs|ts|exe|cmd|bat))?$/i.test(baseCmd)) {
+        return { allow: false, reason: 'Invoking multi-claude CLI from a worker session is prohibited' };
+      }
+    } else if (/\bmulti-claude\b/i.test(expanded)) {
+      const baseName = expanded.replace(/^.*[/\\]/, '');
+      const isSafeWorktreePath =
+        isAbsolutePathLike(expanded) &&
+        isAllowedWorkspacePath(ctx, expanded, canonicalOutputDir).ok &&
+        !/^multi-claude(?:\.(?:js|mjs|cjs|ts|exe|cmd|bat))?$/i.test(baseName);
+      if (!isSafeWorktreePath) {
+        return { allow: false, reason: 'Invoking multi-claude CLI from a worker session is prohibited' };
+      }
+    }
+
+    // Block direct access to .multi-claude control DB or parent .multi-claude state
     if (
-      !canonical ||
-      isForbiddenControlStatePath(canonical, resolveCanonicalPath(ctx.outputDir, ctx.outputDir)) ||
-      (!isWithinDirectory(canonical, ctx.worktreePath) && !isWithinDirectory(canonical, ctx.outputDir))
+      /\.multi-claude[/\\](?:execution|runs)\.db/i.test(expanded) ||
+      /(?:^|[/\\])\.\.[/\\]\.multi-claude(?:[/\\]|$)/i.test(expanded)
     ) {
-      return { allow: false, reason: `Shell redirection target '${target}' escapes allowed workspace` };
+      return { allow: false, reason: 'Access to parent .multi-claude control state is prohibited' };
+    }
+
+    // Block parent directory traversal segments (`..`)
+    if (/(?:^|[/\\])\.\.(?:[/\\]|$)/.test(expanded)) {
+      return { allow: false, reason: 'Parent-directory traversal (..) in Bash commands is prohibited' };
+    }
+
+    // Block unquoted tilde home-directory references (`~`, `~/`, `~user/`)
+    if (!tok.quotedStart && /^~[^/\\]*(?:[/\\]|$)/.test(expanded)) {
+      return { allow: false, reason: 'Access to host paths outside the worktree is prohibited' };
+    }
+
+    // Block `cd` / `pushd` leaving worktree/outputDir
+    if (atCommandStart && (expanded === 'cd' || expanded === 'pushd')) {
+      const next = tokens[idx + 1];
+      if (next && next.kind === 'word') {
+        const dest = expandKnownVars(next.value, vars);
+        if (dest === '-' || (dest.startsWith('~') && !next.quotedStart)) {
+          return { allow: false, reason: 'Changing directory outside the worktree is prohibited' };
+        }
+        const check = isAllowedWorkspacePath(ctx, dest, canonicalOutputDir);
+        if (!check.ok) {
+          return { allow: false, reason: 'Changing directory outside the worktree is prohibited' };
+        }
+      }
+    }
+
+    // Inspect direct path-like word values and RHS of `--flag=/abs/path` / `KEY=/abs/path`
+    const eqIdx = expanded.indexOf('=');
+    const candidates = [expanded];
+    if (eqIdx > 0 && eqIdx < expanded.length - 1) {
+      candidates.push(expanded.slice(eqIdx + 1));
+    }
+
+    for (const c of candidates) {
+      if (isAbsolutePathLike(c)) {
+        const check = isAllowedWorkspacePath(ctx, c, canonicalOutputDir);
+        if (!check.ok) {
+          return { allow: false, reason: `Access to host path '${c}' outside the worktree is prohibited` };
+        }
+      }
+    }
+
+    // Inspect embedded absolute paths inside inline scripts / compound strings (e.g. `node -e "fs.readFileSync('/etc/passwd')"`)
+    if (expanded.includes('(') || expanded.includes("'") || expanded.includes('"') || expanded.includes(' ')) {
+      for (const embedded of extractEmbeddedAbsolutePaths(expanded)) {
+        const check = isAllowedWorkspacePath(ctx, embedded, canonicalOutputDir);
+        if (!check.ok) {
+          return { allow: false, reason: `Access to host path '${embedded}' outside the worktree is prohibited` };
+        }
+      }
+      if (/(?:^|[\s"'=;|&><(])~(?:[/\\]|$)/.test(expanded)) {
+        return { allow: false, reason: 'Access to host paths outside the worktree is prohibited' };
+      }
+    }
+
+    // Move past leading env assignments; any regular word starts the command args.
+    if (!assignMatch) {
+      atCommandStart = false;
     }
   }
 

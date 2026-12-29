@@ -413,4 +413,77 @@ describe('SDK Worker Tool Permission Guard', () => {
       cleanupDirs();
     }
   });
+
+  it('90a3bd2d: blocks noclobber redirection, non-listed Unix/Windows paths, quoting, escapes, and shell expansion bypasses', () => {
+    setupDirs();
+    try {
+      const builderCtx = {
+        role: 'builder',
+        worktreePath: worktreeDir,
+        outputDir,
+        allowedTools: getToolProfile('builder'),
+      };
+
+      const blocked = [
+        // Noclobber and alternate redirections
+        'echo pwn >| /tmp/escape.txt',
+        'echo pwn >|/etc/cron.d/pwn',
+        'echo pwn 1>| /tmp/escape.txt',
+        'echo pwn &> /tmp/escape.txt',
+        'echo pwn <> /tmp/escape.txt',
+        'cat < /tmp/secret.txt',
+        // Non-listed Unix and Windows absolute path prefixes
+        'cat /tmp/secret',
+        'cat /opt/secrets/token',
+        'cat /usr/local/etc/secret',
+        'cat /mnt/c/Windows/win.ini',
+        'cat /Volumes/Backup/secret',
+        'type D:/Secrets/key.pem',
+        'cat \\\\server\\share\\secret.txt',
+        'cat "\\\\server\\share\\secret.txt"',
+        'cat //server/share/secret.txt',
+        // Quoting & escaping obfuscations
+        'cat /e"t"c/passwd',
+        "cat '/et'c/pa\\sswd",
+        'm"u"lti-claude approve --scope-id x',
+        '\\multi-claude status',
+        'echo x >| "/tmp/escape.txt"',
+        // Shell expansion & substitution bypasses
+        'cat $(echo /etc/passwd)',
+        'cat `echo /etc/passwd`',
+        "cat $'\\x2fetc\\x2fpasswd'",
+        'x=/etc; cat $x/passwd',
+        'cat $HOME/.ssh/id_rsa',
+        'cat ${TMPDIR}/secret',
+        'cat ~root/.bashrc',
+        'echo hi > $OUTFILE',
+        'cd /tmp && ls',
+        'cd .. && cat package.json',
+        'node -e "require(\'fs\').readFileSync(\'/etc/passwd\')"',
+        'cat <(cat /etc/passwd)',
+      ];
+
+      for (const cmd of blocked) {
+        const res = evaluateToolPermission(builderCtx, 'Bash', { command: cmd });
+        expect(res.allow, `Expected Bash bypass to be blocked: ${cmd}`).toBe(false);
+      }
+
+      // Legitimate in-worktree commands remain allowed
+      const allowed = [
+        'npm test',
+        'npm run typecheck && npm run build',
+        'echo ok > /dev/null',
+        'echo ok 2>&1',
+        'echo ok >| result.txt',
+        'git commit -m "fix: harden bash guard"',
+        `cat "${join(worktreeDir, 'index.ts')}"`,
+      ];
+      for (const cmd of allowed) {
+        const res = evaluateToolPermission(builderCtx, 'Bash', { command: cmd });
+        expect(res.allow, `Expected safe Bash command to be allowed: ${cmd}`).toBe(true);
+      }
+    } finally {
+      cleanupDirs();
+    }
+  });
 });
