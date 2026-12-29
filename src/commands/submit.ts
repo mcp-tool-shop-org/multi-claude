@@ -4,7 +4,8 @@ import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { generateId, nowISO } from '../lib/ids.js';
 import type { McfResult } from '../types/common.js';
-import { minimatch } from '../lib/glob.js';
+import { minimatch, normalizeRepoPath } from '../lib/glob.js';
+import { getActualDiff } from '../runtime/reconcile.js';
 import { validateArtifactManifest, validateWriteback } from '../schema/submission.js';
 
 export interface SubmitResult {
@@ -34,6 +35,8 @@ export function runSubmit(
   seamChangesJson?: string,
   amendmentsApplied?: string[],
   blockers?: string[],
+  worktreePath?: string,
+  baseCommit?: string,
 ): McfResult<SubmitResult> {
   const db = openDb(dbPath);
   try {
@@ -79,14 +82,59 @@ export function runSubmit(
       return mcfError('multi-claude submit', ERR.INVALID_WRITEBACK, writebackResult.error, { missing_fields: [writebackResult.error] });
     }
 
-    // 6. Check file scope — all artifact files must be within allowed_files
+    // 6. Check file scope — all declared files (and actual worktree diff if provided) must be within allowed_files
     const allowedGlobs = JSON.parse(packet.allowed_files) as string[];
     const forbiddenGlobs = JSON.parse(packet.forbidden_files) as string[];
 
     const allFiles = [...manifest.files_created, ...manifest.files_modified, ...manifest.files_deleted];
 
+    // Reject root-escaping or absolute paths in manifest
+    const normalizedDeclared = new Set<string>();
+    for (const file of allFiles) {
+      const norm = normalizeRepoPath(file);
+      if (norm === null) {
+        return mcfError('multi-claude submit', ERR.SCOPE_VIOLATION, `File '${file}' is outside repository root`, { file });
+      }
+      normalizedDeclared.add(norm);
+    }
+
+    // Optional worktree diff reconciliation — catches undeclared, out-of-scope, or hidden committed edits
+    let filesToValidate = [...normalizedDeclared];
+    if (worktreePath) {
+      const actual = getActualDiff(worktreePath, baseCommit);
+      const actualAll = [...actual.created, ...actual.modified, ...actual.deleted];
+      const ignoredPatterns = ['node_modules/', 'dist/', 'target/', '.tsbuildinfo', 'pnpm-lock.yaml', 'Cargo.lock', '.multi-claude/'];
+      const actualNormalized: string[] = [];
+
+      for (const raw of actualAll) {
+        const norm = normalizeRepoPath(raw);
+        if (norm === null) {
+          return mcfError('multi-claude submit', ERR.SCOPE_VIOLATION, `Worktree path '${raw}' is outside repository root`, { file: raw });
+        }
+        const isForbidden = checkFileAgainstGlobs(norm, forbiddenGlobs);
+        if (isForbidden) {
+          return mcfError('multi-claude submit', ERR.FORBIDDEN_FILE_TOUCHED, `Worktree file '${norm}' matches forbidden pattern`, { file: norm });
+        }
+        if (!ignoredPatterns.some(p => norm.includes(p))) {
+          actualNormalized.push(norm);
+        }
+      }
+
+      const undeclared = actualNormalized.filter(f => !normalizedDeclared.has(f));
+      if (undeclared.length > 0) {
+        return mcfError(
+          'multi-claude submit',
+          ERR.SCOPE_VIOLATION,
+          `Undeclared worktree changes detected: ${undeclared.join(', ')}`,
+          { undeclared_files: undeclared },
+        );
+      }
+
+      filesToValidate = [...new Set([...filesToValidate, ...actualNormalized])];
+    }
+
     if (allowedGlobs.length > 0) {
-      for (const file of allFiles) {
+      for (const file of filesToValidate) {
         if (!checkFileAgainstGlobs(file, allowedGlobs)) {
           return mcfError('multi-claude submit', ERR.SCOPE_VIOLATION, `File '${file}' is outside allowed scope`, { file, allowed_globs: allowedGlobs });
         }
@@ -94,7 +142,7 @@ export function runSubmit(
     }
 
     // 7. Check forbidden files
-    for (const file of allFiles) {
+    for (const file of filesToValidate) {
       if (checkFileAgainstGlobs(file, forbiddenGlobs)) {
         return mcfError('multi-claude submit', ERR.FORBIDDEN_FILE_TOUCHED, `File '${file}' matches forbidden pattern`, { file });
       }
@@ -182,6 +230,8 @@ export function submitCommand(): Command {
     .option('--merge-ready', 'Declare merge ready', false)
     .option('--no-merge-ready', 'Declare NOT merge ready')
     .option('--blockers <reasons...>', 'Merge blockers')
+    .option('--worktree <path>', 'Optional Git worktree path to reconcile actual diff against manifest')
+    .option('--base-commit <ref>', 'Optional base commit/ref for worktree diff reconciliation')
     .option('--db-path <path>', 'DB path', '.multi-claude/execution.db')
     .action((opts) => {
       const artifactsJson = readFileSync(opts.artifacts, 'utf-8');
@@ -193,6 +243,7 @@ export function submitCommand(): Command {
         opts.mergeReady, opts.summary,
         opts.patchRef, opts.delta, seamChangesJson,
         opts.amendments, opts.blockers,
+        opts.worktree, opts.baseCommit,
       );
       console.log(JSON.stringify(result, null, 2));
       if (!result.ok) process.exit(1);

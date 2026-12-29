@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import { existsSync, mkdirSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
 import type { HookEventPayload } from '../../src/hooks/events.js';
-import type { EvaluatedConditions } from '../../src/hooks/conditions.js';
+import { evaluateConditions, type EvaluatedConditions } from '../../src/hooks/conditions.js';
 import { evaluatePolicy, POLICY_RULES, MAX_RETRIES } from '../../src/hooks/policy.js';
+import { openDb, migrateDb } from '../../src/db/connection.js';
 
 function makeEvent(event: string, entityId: string = 'test-packet', featureId: string = 'test-feature'): HookEventPayload {
   return { event: event as HookEventPayload['event'], entityType: 'packet', entityId, featureId, timestamp: new Date().toISOString() };
@@ -238,5 +243,106 @@ describe('Policy Rules', () => {
       const decision = rule.evaluate(cond, event);
       expect(decision).toBeNull();
     });
+  });
+});
+
+describe('evaluateConditions DAG scaling & cycle safety', () => {
+  function makeTempDb(): string {
+    const dir = join(tmpdir(), 'mc-hooks-dag-' + randomBytes(4).toString('hex'));
+    mkdirSync(dir, { recursive: true });
+    return join(dir, 'test.db');
+  }
+
+  function cleanupDb(dbPath: string): void {
+    for (const ext of ['', '-wal', '-shm']) {
+      const p = dbPath + ext;
+      if (existsSync(p)) unlinkSync(p);
+    }
+  }
+
+  it('computes criticalPathDepth on a 24-node layered diamond DAG in linear time', () => {
+    const dbPath = makeTempDb();
+    const db = openDb(dbPath);
+    try {
+      migrateDb(db);
+      db.prepare(`
+        INSERT INTO features (feature_id, repo_slug, title, objective, status, merge_target, acceptance_criteria, created_by)
+        VALUES ('feat-diamond', 'org/repo', 'Diamond', 'DAG scale', 'approved', 'main', '[]', 'test')
+      `).run();
+
+      // 12 layers x 2 nodes = 24 nodes (4,096 distinct root-to-leaf paths!)
+      const layers = 12;
+      const insertPkt = db.prepare(`
+        INSERT INTO packets (packet_id, feature_id, title, layer, descriptor, role, playbook_id, status, goal, allowed_files, verification_profile_id, created_by)
+        VALUES (?, 'feat-diamond', 'P', 'backend', ?, 'builder', 'bp', 'ready', 'g', ?, 'vp', 'test')
+      `);
+      const insertDep = db.prepare(`
+        INSERT INTO packet_dependencies (packet_id, depends_on_packet_id, dependency_type)
+        VALUES (?, ?, 'hard')
+      `);
+
+      for (let l = 0; l < layers; l++) {
+        for (let w = 0; w < 2; w++) {
+          const pid = `feat-diamond--backend-l${l}n${w}`;
+          insertPkt.run(pid, `l${l}n${w}`, JSON.stringify([`src/l${l}/n${w}.ts`, `src/l${l}/n${w}.ts`]));
+          if (l > 0) {
+            insertDep.run(pid, `feat-diamond--backend-l${l - 1}n0`);
+            insertDep.run(pid, `feat-diamond--backend-l${l - 1}n1`);
+          }
+        }
+      }
+      db.close();
+
+      const start = performance.now();
+      const cond = evaluateConditions(dbPath, 'feat-diamond');
+      const elapsedMs = performance.now() - start;
+
+      expect(cond.totalPackets).toBe(24);
+      expect(cond.criticalPathDepth).toBe(12);
+      expect(cond.graphDepth).toBe(12);
+      // Intra-packet duplicate allowed_files must NOT trigger false fileOverlap
+      expect(cond.fileOverlap).toBe(false);
+      // Memoized O(V + E) should complete well under 250ms even on loaded Windows CI
+      expect(elapsedMs).toBeLessThan(250);
+    } finally {
+      cleanupDb(dbPath);
+    }
+  });
+
+  it('handles cyclic packet graphs safely without infinite recursion or false memoization', () => {
+    const dbPath = makeTempDb();
+    const db = openDb(dbPath);
+    try {
+      migrateDb(db);
+      db.prepare(`
+        INSERT INTO features (feature_id, repo_slug, title, objective, status, merge_target, acceptance_criteria, created_by)
+        VALUES ('feat-cycle', 'org/repo', 'Cycle', 'Cycle safety', 'approved', 'main', '[]', 'test')
+      `).run();
+
+      const insertPkt = db.prepare(`
+        INSERT INTO packets (packet_id, feature_id, title, layer, descriptor, role, playbook_id, status, goal, allowed_files, verification_profile_id, created_by)
+        VALUES (?, 'feat-cycle', 'P', 'backend', ?, 'builder', 'bp', 'ready', 'g', ?, 'vp', 'test')
+      `);
+      const insertDep = db.prepare(`
+        INSERT INTO packet_dependencies (packet_id, depends_on_packet_id, dependency_type)
+        VALUES (?, ?, 'hard')
+      `);
+
+      // Root -> A -> B -> C -> A (cycle) and B -> D (tail)
+      for (const id of ['r', 'a', 'b', 'c', 'd']) {
+        insertPkt.run(`feat-cycle--backend-${id}`, id, JSON.stringify([`src/${id}.ts`]));
+      }
+      insertDep.run('feat-cycle--backend-a', 'feat-cycle--backend-r');
+      insertDep.run('feat-cycle--backend-b', 'feat-cycle--backend-a');
+      insertDep.run('feat-cycle--backend-c', 'feat-cycle--backend-b');
+      insertDep.run('feat-cycle--backend-a', 'feat-cycle--backend-c');
+      insertDep.run('feat-cycle--backend-d', 'feat-cycle--backend-b');
+      db.close();
+
+      const cond = evaluateConditions(dbPath, 'feat-cycle');
+      expect(cond.criticalPathDepth).toBe(4); // r -> a -> b -> c (or d)
+    } finally {
+      cleanupDb(dbPath);
+    }
   });
 });

@@ -13,7 +13,13 @@ import type { PolicyStore } from '../../handoff/policy/policy-store.js';
 import type { PromotionStore } from '../../handoff/promotion/promotion-store.js';
 import type { RoutingLane } from '../../handoff/routing/types.js';
 import { ALL_LANES } from '../../handoff/routing/types.js';
-import { computeLaneState } from '../../handoff/flow/flow-actions.js';
+import type { Intervention } from '../../handoff/intervention/types.js';
+import {
+  computeLaneStateFromPrecomputed,
+  detectStarvationFromPrecomputed,
+  loadPrecomputedFlowState,
+  type PrecomputedFlowState,
+} from '../../handoff/flow/flow-actions.js';
 import { deriveHealthSnapshot } from '../../handoff/intervention/intervention-actions.js';
 import { resolveActivePolicy } from '../../handoff/policy/policy-actions.js';
 import type { LaneHealthView, ActivityEvent } from '../types.js';
@@ -28,35 +34,53 @@ export interface LaneHealthStores {
   promotionStore: PromotionStore;
 }
 
-export function queryLaneHealth(
-  stores: LaneHealthStores,
-  lane: RoutingLane,
-): LaneHealthView {
+interface SharedLaneHealthContext {
+  flowState: PrecomputedFlowState;
+  activeInterventionByLane: Map<RoutingLane, Intervention>;
+  activePolicy: ReturnType<typeof resolveActivePolicy>;
+  trial: ReturnType<PromotionStore['getActiveTrials']>[number] | null;
+}
+
+function loadSharedLaneHealthContext(stores: LaneHealthStores): SharedLaneHealthContext {
   const {
     queueStore, supervisorStore, routingStore, flowStore,
     interventionStore, policyStore, promotionStore,
   } = stores;
 
-  // Capacity state
-  const capState = computeLaneState(flowStore, routingStore, supervisorStore, lane);
+  const flowState = loadPrecomputedFlowState(flowStore, routingStore, supervisorStore, queueStore);
 
-  // Health snapshot
-  const snapshot = deriveHealthSnapshot(
-    flowStore, routingStore, supervisorStore, queueStore, interventionStore, lane,
-  );
+  const activeInterventionByLane = new Map<RoutingLane, Intervention>();
+  for (const iv of interventionStore.listInterventions({ activeOnly: true })) {
+    if (!activeInterventionByLane.has(iv.lane)) {
+      activeInterventionByLane.set(iv.lane, iv);
+    }
+  }
 
-  // Active intervention
-  const intervention = interventionStore.getActiveIntervention(lane);
-
-  // Overflow count
-  const overflowCount = flowStore.countOverflow(lane);
-
-  // Policy inputs
   const activePolicy = resolveActivePolicy(policyStore);
-
-  // Active trial
   const activeTrials = promotionStore.getActiveTrials();
   const trial = activeTrials.length > 0 ? activeTrials[0]! : null;
+
+  return { flowState, activeInterventionByLane, activePolicy, trial };
+}
+
+function buildLaneHealthView(
+  stores: LaneHealthStores,
+  lane: RoutingLane,
+  ctx: SharedLaneHealthContext,
+): LaneHealthView {
+  const {
+    queueStore, supervisorStore, routingStore, flowStore, interventionStore,
+  } = stores;
+
+  const capState = computeLaneStateFromPrecomputed(ctx.flowState, lane);
+  const starvedCount = detectStarvationFromPrecomputed(ctx.flowState, 0, lane).length;
+  const intervention = ctx.activeInterventionByLane.get(lane) ?? null;
+
+  const snapshot = deriveHealthSnapshot(
+    flowStore, routingStore, supervisorStore, queueStore, interventionStore, lane,
+    undefined,
+    { laneState: capState, starvedCount, activeIntervention: intervention },
+  );
 
   // Recent lane events
   const flowEvents = flowStore.getEvents({ lane, limit: 10 });
@@ -95,7 +119,7 @@ export function queryLaneHealth(
     activeCount: capState.activeCount,
     pendingCount: capState.pendingCount,
     utilization: capState.wipCap > 0 ? capState.activeCount / capState.wipCap : 0,
-    overflowCount,
+    overflowCount: capState.overflowCount,
     starvedCount: 0,
     healthState: snapshot.healthState,
     breachCodes: snapshot.breachCodes,
@@ -107,20 +131,29 @@ export function queryLaneHealth(
       triggeredAt: intervention.triggeredAt,
     } : null,
     policyInputs: {
-      wipCap: activePolicy.content.laneCaps[lane] ?? capState.wipCap,
-      starvationThresholdMs: activePolicy.content.starvationThresholdMs[lane] ?? 0,
-      overflowThreshold: activePolicy.content.overflowThreshold[lane] ?? 0,
+      wipCap: ctx.activePolicy.content.laneCaps[lane] ?? capState.wipCap,
+      starvationThresholdMs: ctx.activePolicy.content.starvationThresholdMs[lane] ?? 0,
+      overflowThreshold: ctx.activePolicy.content.overflowThreshold[lane] ?? 0,
     },
-    trial: trial ? {
-      promotionId: trial.promotionId,
-      candidatePolicySetId: trial.candidatePolicySetId,
-      baselinePolicySetId: trial.baselinePolicySetId,
-      status: trial.status,
+    trial: ctx.trial ? {
+      promotionId: ctx.trial.promotionId,
+      candidatePolicySetId: ctx.trial.candidatePolicySetId,
+      baselinePolicySetId: ctx.trial.baselinePolicySetId,
+      status: ctx.trial.status,
     } : null,
     recentEvents: recentEvents.slice(0, 15),
   };
 }
 
+export function queryLaneHealth(
+  stores: LaneHealthStores,
+  lane: RoutingLane,
+): LaneHealthView {
+  const ctx = loadSharedLaneHealthContext(stores);
+  return buildLaneHealthView(stores, lane, ctx);
+}
+
 export function queryAllLaneHealth(stores: LaneHealthStores): LaneHealthView[] {
-  return ALL_LANES.map(lane => queryLaneHealth(stores, lane));
+  const ctx = loadSharedLaneHealthContext(stores);
+  return ALL_LANES.map(lane => buildLaneHealthView(stores, lane, ctx));
 }

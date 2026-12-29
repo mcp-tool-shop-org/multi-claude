@@ -7,7 +7,9 @@
  */
 
 import type { QueueStore } from '../../handoff/queue/queue-store.js';
+import type { QueueItem } from '../../handoff/queue/types.js';
 import type { SupervisorStore } from '../../handoff/supervisor/supervisor-store.js';
+import type { SupervisorClaim } from '../../handoff/supervisor/types.js';
 import { TERMINAL_STATUSES } from '../../handoff/queue/types.js';
 import type { ActionEligibility } from '../types.js';
 import { nowISO } from '../../lib/ids.js';
@@ -15,6 +17,73 @@ import { nowISO } from '../../lib/ids.js';
 export interface EligibilityStores {
   queueStore: QueueStore;
   supervisorStore: SupervisorStore;
+}
+
+/**
+ * Pure state-based action eligibility evaluator (0 SQLite queries).
+ * Shared by batch list queries and single-item lookups.
+ */
+export function computeEligibilityFromState(
+  item: QueueItem | null | undefined,
+  activeClaim: SupervisorClaim | null | undefined,
+  deferredClaim: SupervisorClaim | null | undefined,
+  now: string = nowISO(),
+): ActionEligibility {
+  const disallowAll = (reason: string): ActionEligibility => ({
+    claim: { allowed: false, reason },
+    release: { allowed: false, reason },
+    defer: { allowed: false, reason },
+    requeue: { allowed: false, reason },
+    escalate: { allowed: false, reason },
+  });
+
+  if (!item) return disallowAll('Item not found');
+
+  if (TERMINAL_STATUSES.has(item.status)) {
+    return disallowAll(`Item is in terminal state '${item.status}'`);
+  }
+
+  if (item.status === 'stale') {
+    return disallowAll('Item is stale — re-derive before acting');
+  }
+
+  // Determine effective claim state
+  const hasActiveClaim = !!activeClaim && activeClaim.leaseExpiresAt > now;
+  const hasDeferredClaim = !!deferredClaim && deferredClaim.status === 'deferred';
+  const deferExpired = hasDeferredClaim && deferredClaim.deferredUntil != null
+    && deferredClaim.deferredUntil <= now;
+
+  // ── Claim eligibility ──
+  let claim: ActionEligibility['claim'];
+  if (hasActiveClaim) {
+    claim = { allowed: false, reason: `Already claimed by '${activeClaim.claimedBy}'` };
+  } else if (hasDeferredClaim && !deferExpired) {
+    claim = { allowed: false, reason: `Deferred until ${deferredClaim.deferredUntil} by '${deferredClaim.claimedBy}'` };
+  } else {
+    claim = { allowed: true };
+  }
+
+  // ── Release eligibility ──
+  const release: ActionEligibility['release'] = hasActiveClaim
+    ? { allowed: true }
+    : { allowed: false, reason: 'No active claim to release' };
+
+  // ── Defer eligibility ──
+  const defer: ActionEligibility['defer'] = hasActiveClaim
+    ? { allowed: true }
+    : { allowed: false, reason: 'No active claim to defer' };
+
+  // ── Escalate eligibility ──
+  const escalate: ActionEligibility['escalate'] = hasActiveClaim
+    ? { allowed: true }
+    : { allowed: false, reason: 'No active claim to escalate' };
+
+  // ── Requeue eligibility ──
+  const requeue: ActionEligibility['requeue'] = (hasDeferredClaim || hasActiveClaim)
+    ? { allowed: true }
+    : { allowed: false, reason: 'No active or deferred claim to requeue' };
+
+  return { claim, release, defer, requeue, escalate };
 }
 
 /**
@@ -27,78 +96,12 @@ export function computeEligibility(
 ): ActionEligibility {
   const { queueStore, supervisorStore } = stores;
 
-  const disallowAll = (reason: string): ActionEligibility => ({
-    claim: { allowed: false, reason },
-    release: { allowed: false, reason },
-    defer: { allowed: false, reason },
-    requeue: { allowed: false, reason },
-    escalate: { allowed: false, reason },
-  });
-
   const item = queueStore.getQueueItem(queueItemId);
-  if (!item) return disallowAll('Item not found');
-
-  if (TERMINAL_STATUSES.has(item.status)) {
-    return disallowAll(`Item is in terminal state '${item.status}'`);
+  if (!item || TERMINAL_STATUSES.has(item.status) || item.status === 'stale') {
+    return computeEligibilityFromState(item, null, null);
   }
 
-  if (item.status === 'stale') {
-    return disallowAll('Item is stale — re-derive before acting');
-  }
-
-  const now = nowISO();
   const activeClaim = supervisorStore.getActiveClaim(queueItemId);
   const deferredClaim = supervisorStore.getActiveOrDeferredClaim(queueItemId);
-
-  // Determine effective claim state
-  const hasActiveClaim = !!activeClaim && activeClaim.leaseExpiresAt > now;
-  const hasDeferredClaim = !!deferredClaim && deferredClaim.status === 'deferred';
-  const deferExpired = hasDeferredClaim && deferredClaim!.deferredUntil != null
-    && deferredClaim!.deferredUntil <= now;
-
-  // ── Claim eligibility ──
-  let claim: ActionEligibility['claim'];
-  if (hasActiveClaim) {
-    claim = { allowed: false, reason: `Already claimed by '${activeClaim!.claimedBy}'` };
-  } else if (hasDeferredClaim && !deferExpired) {
-    claim = { allowed: false, reason: `Deferred until ${deferredClaim!.deferredUntil} by '${deferredClaim!.claimedBy}'` };
-  } else {
-    claim = { allowed: true };
-  }
-
-  // ── Release eligibility ──
-  let release: ActionEligibility['release'];
-  if (hasActiveClaim) {
-    release = { allowed: true };
-  } else {
-    release = { allowed: false, reason: 'No active claim to release' };
-  }
-
-  // ── Defer eligibility ──
-  let defer: ActionEligibility['defer'];
-  if (hasActiveClaim) {
-    defer = { allowed: true };
-  } else {
-    defer = { allowed: false, reason: 'No active claim to defer' };
-  }
-
-  // ── Escalate eligibility ──
-  let escalate: ActionEligibility['escalate'];
-  if (hasActiveClaim) {
-    escalate = { allowed: true };
-  } else {
-    escalate = { allowed: false, reason: 'No active claim to escalate' };
-  }
-
-  // ── Requeue eligibility ──
-  let requeue: ActionEligibility['requeue'];
-  if (hasDeferredClaim) {
-    requeue = { allowed: true };
-  } else if (hasActiveClaim) {
-    requeue = { allowed: true };
-  } else {
-    requeue = { allowed: false, reason: 'No active or deferred claim to requeue' };
-  }
-
-  return { claim, release, defer, requeue, escalate };
+  return computeEligibilityFromState(item, activeClaim, deferredClaim);
 }

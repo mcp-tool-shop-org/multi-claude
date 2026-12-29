@@ -232,11 +232,9 @@ export function computeEffectivenessCounters(
   const routingEvents = routingStore.getEvents(queueItemId);
   const rerouteCount = routingEvents.filter(e => e.kind === 'rerouted').length;
 
-  // Flow events — count overflow for this queue item
-  const flowEvents = flowStore.getEvents({});
-  const overflowCount = flowEvents.filter(e =>
-    e.kind === 'overflow_entered' && e.queueItemId === queueItemId
-  ).length;
+  // Flow events — count overflow for this queue item using indexed queueItemId filter
+  const flowEvents = flowStore.getEvents({ queueItemId, kind: 'overflow_entered' });
+  const overflowCount = flowEvents.length;
 
   // Intervention events — count interventions on related lanes
   const route = routingStore.getActiveRoute(queueItemId);
@@ -290,11 +288,13 @@ function detectPolicyChangeDuringLifecycle(
   openedAt: string,
   closedAt: string,
 ): boolean {
-  const events = policyStore.getEvents({});
-  return events.some(e =>
-    (e.kind === 'activated' || e.kind === 'rolled_back') &&
-    e.createdAt >= openedAt && e.createdAt <= closedAt
-  );
+  const events = policyStore.getEvents({
+    kinds: ['activated', 'rolled_back'],
+    since: openedAt,
+    until: closedAt,
+    limit: 1,
+  });
+  return events.length > 0;
 }
 
 // ── Replay timeline ──────────────────────────────────────────────────
@@ -391,32 +391,33 @@ export function buildReplayTimeline(
     }
   }
 
-  // 5. Flow events related to this item (match by queueItemId field)
-  const flowEvents = flowStore.getEvents({});
+  // 5. Flow events related to this item (indexed queueItemId + kind filter)
+  const flowEvents = flowStore.getEvents({
+    queueItemId,
+    kinds: ['overflow_entered', 'overflow_exited', 'admission_denied'],
+  });
   for (const e of flowEvents) {
-    if (e.queueItemId === queueItemId) {
-      if (e.kind === 'overflow_entered') {
-        entries.push({
-          timestamp: e.createdAt,
-          kind: 'overflow_entry',
-          detail: `Overflow: ${e.lane} — ${e.reason}`,
-          actor: null,
-        });
-      } else if (e.kind === 'overflow_exited') {
-        entries.push({
-          timestamp: e.createdAt,
-          kind: 'overflow_resurface',
-          detail: `Resurfaced: ${e.lane}`,
-          actor: null,
-        });
-      } else if (e.kind === 'admission_denied') {
-        entries.push({
-          timestamp: e.createdAt,
-          kind: 'flow_denial',
-          detail: `Admission denied: ${e.lane} — ${e.reason}`,
-          actor: null,
-        });
-      }
+    if (e.kind === 'overflow_entered') {
+      entries.push({
+        timestamp: e.createdAt,
+        kind: 'overflow_entry',
+        detail: `Overflow: ${e.lane} — ${e.reason}`,
+        actor: null,
+      });
+    } else if (e.kind === 'overflow_exited') {
+      entries.push({
+        timestamp: e.createdAt,
+        kind: 'overflow_resurface',
+        detail: `Resurfaced: ${e.lane}`,
+        actor: null,
+      });
+    } else if (e.kind === 'admission_denied') {
+      entries.push({
+        timestamp: e.createdAt,
+        kind: 'flow_denial',
+        detail: `Admission denied: ${e.lane} — ${e.reason}`,
+        actor: null,
+      });
     }
   }
 
@@ -443,20 +444,21 @@ export function buildReplayTimeline(
     }
   }
 
-  // 7. Policy changes during lifecycle
+  // 7. Policy changes during lifecycle (indexed kind + time window filter)
   const outcome = outcomeStore.getOutcomeByQueueItem(queueItemId);
   const closedAt = outcome?.closedAt ?? nowISO();
-  const policyEvents = policyStore.getEvents({});
+  const policyEvents = policyStore.getEvents({
+    kinds: ['activated', 'rolled_back'],
+    since: item.createdAt,
+    until: closedAt,
+  });
   for (const e of policyEvents) {
-    if ((e.kind === 'activated' || e.kind === 'rolled_back') &&
-        e.createdAt >= item.createdAt && e.createdAt <= closedAt) {
-      entries.push({
-        timestamp: e.createdAt,
-        kind: 'policy_change',
-        detail: `Policy ${e.kind}: ${e.policySetId} — ${e.reason}`,
-        actor: e.actor,
-      });
-    }
+    entries.push({
+      timestamp: e.createdAt,
+      kind: 'policy_change',
+      detail: `Policy ${e.kind}: ${e.policySetId} — ${e.reason}`,
+      actor: e.actor,
+    });
   }
 
   // Sort chronologically

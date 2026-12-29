@@ -34,23 +34,20 @@ export function queryActivity(
   const limit = filters?.limit ?? 50;
   const events: ActivityEvent[] = [];
 
-  // Supervisor events (claims, releases, defers, escalations)
+  // Supervisor events (single bounded query instead of per-claim event loop)
   if (!filters?.source || filters.source === 'supervisor') {
-    const claims = stores.supervisorStore.listClaims();
-    for (const claim of claims.slice(0, limit)) {
-      const claimEvents = stores.supervisorStore.getEvents(claim.claimId);
-      for (const e of claimEvents) {
-        events.push({
-          id: `sv-${claim.claimId}-${e.kind}-${e.createdAt}`,
-          timestamp: e.createdAt,
-          source: 'supervisor',
-          kind: e.kind,
-          lane: null,
-          queueItemId: claim.queueItemId,
-          actor: e.actor,
-          detail: `${e.kind}: ${e.reason ?? `${e.fromStatus ?? '∅'} → ${e.toStatus}`}`,
-        });
-      }
+    const supervisorEvents = stores.supervisorStore.getRecentEvents(limit * 2);
+    for (const e of supervisorEvents) {
+      events.push({
+        id: `sv-${e.claimId}-${e.kind}-${e.createdAt}`,
+        timestamp: e.createdAt,
+        source: 'supervisor',
+        kind: e.kind,
+        lane: null,
+        queueItemId: e.queueItemId,
+        actor: e.actor,
+        detail: `${e.kind}: ${e.reason ?? `${e.fromStatus ?? '∅'} → ${e.toStatus}`}`,
+      });
     }
   }
 

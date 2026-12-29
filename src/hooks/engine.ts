@@ -1,3 +1,4 @@
+import type Database from 'better-sqlite3';
 import type { HookEventPayload, HookDecision, HookDecisionLog } from '../types/actions.js';
 import type { PolicyMode } from './policy.js';
 import { evaluateConditions } from './conditions.js';
@@ -7,6 +8,39 @@ import { generateId, nowISO } from '../lib/ids.js';
 
 /** Re-export for backward compatibility */
 export type { HookDecisionLog } from '../types/actions.js';
+
+const HOOK_DECISIONS_FALLBACK_DDL = `
+  CREATE TABLE IF NOT EXISTS hook_decisions (
+    id TEXT PRIMARY KEY,
+    timestamp TEXT NOT NULL,
+    event TEXT NOT NULL,
+    event_entity_id TEXT NOT NULL,
+    feature_id TEXT NOT NULL,
+    conditions_json TEXT NOT NULL,
+    rule_matched TEXT,
+    action TEXT,
+    packets_json TEXT NOT NULL DEFAULT '[]',
+    mode TEXT NOT NULL,
+    operator_decision TEXT NOT NULL DEFAULT 'pending',
+    executed INTEGER NOT NULL DEFAULT 0,
+    reason TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_hook_decisions_timestamp ON hook_decisions(timestamp DESC);
+  CREATE INDEX IF NOT EXISTS idx_hook_decisions_feature ON hook_decisions(feature_id);
+`;
+
+const initializedHookDbs = new WeakSet<Database.Database>();
+
+function ensureHookDecisionsTable(db: Database.Database): void {
+  if (initializedHookDbs.has(db)) return;
+  const exists = db.prepare(
+    `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hook_decisions'`,
+  ).get();
+  if (!exists) {
+    db.exec(HOOK_DECISIONS_FALLBACK_DDL);
+  }
+  initializedHookDbs.add(db);
+}
 
 /** Process a hook event through the policy engine */
 export function processHookEvent(
@@ -45,24 +79,7 @@ export function processHookEvent(
   try {
     const db = openDb(dbPath);
     try {
-      // Create table if not exists
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS hook_decisions (
-          id TEXT PRIMARY KEY,
-          timestamp TEXT NOT NULL,
-          event TEXT NOT NULL,
-          event_entity_id TEXT NOT NULL,
-          feature_id TEXT NOT NULL,
-          conditions_json TEXT NOT NULL,
-          rule_matched TEXT,
-          action TEXT,
-          packets_json TEXT NOT NULL DEFAULT '[]',
-          mode TEXT NOT NULL,
-          operator_decision TEXT NOT NULL DEFAULT 'pending',
-          executed INTEGER NOT NULL DEFAULT 0,
-          reason TEXT
-        )
-      `);
+      ensureHookDecisionsTable(db);
 
       db.prepare(`
         INSERT INTO hook_decisions (id, timestamp, event, event_entity_id, feature_id, conditions_json, rule_matched, action, packets_json, mode, operator_decision, executed, reason)
@@ -108,23 +125,7 @@ export function getRecentDecisions(dbPath: string, limit: number = 20): HookDeci
   try {
     const db = openDb(dbPath);
     try {
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS hook_decisions (
-          id TEXT PRIMARY KEY,
-          timestamp TEXT NOT NULL,
-          event TEXT NOT NULL,
-          event_entity_id TEXT NOT NULL,
-          feature_id TEXT NOT NULL,
-          conditions_json TEXT NOT NULL,
-          rule_matched TEXT,
-          action TEXT,
-          packets_json TEXT NOT NULL DEFAULT '[]',
-          mode TEXT NOT NULL,
-          operator_decision TEXT NOT NULL DEFAULT 'pending',
-          executed INTEGER NOT NULL DEFAULT 0,
-          reason TEXT
-        )
-      `);
+      ensureHookDecisionsTable(db);
 
       return db.prepare(`
         SELECT * FROM hook_decisions ORDER BY timestamp DESC LIMIT ?

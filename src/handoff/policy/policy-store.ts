@@ -98,10 +98,26 @@ export class PolicyStore {
     );
   }
 
-  getEvents(opts?: { policySetId?: string; limit?: number }): PolicyEvent[] {
+  getEvents(opts?: {
+    policySetId?: string;
+    kinds?: PolicyEventKind[];
+    since?: string;
+    until?: string;
+    limit?: number;
+  }): PolicyEvent[] {
+    if (opts?.kinds && opts.kinds.length === 0) {
+      return [];
+    }
+
     let sql = 'SELECT * FROM policy_events WHERE 1=1';
     const params: unknown[] = [];
     if (opts?.policySetId) { sql += ' AND policy_set_id = ?'; params.push(opts.policySetId); }
+    if (opts?.kinds && opts.kinds.length > 0) {
+      sql += ` AND kind IN (${opts.kinds.map(() => '?').join(', ')})`;
+      params.push(...opts.kinds);
+    }
+    if (opts?.since) { sql += ' AND created_at >= ?'; params.push(opts.since); }
+    if (opts?.until) { sql += ' AND created_at <= ?'; params.push(opts.until); }
     sql += ' ORDER BY rowid DESC';
     if (opts?.limit) { sql += ' LIMIT ?'; params.push(opts.limit); }
     return (this.db.prepare(sql).all(...params) as EventRow[]).map(mapEventRow);

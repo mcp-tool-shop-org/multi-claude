@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { getToolProfile, ROLE_TOOL_PROFILES } from '../../src/runtime/tool-profiles.js';
-import { reconcileOutput } from '../../src/runtime/reconcile.js';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { reconcileOutput, reconcileOutputAsync, parsePorcelainStatusZ } from '../../src/runtime/reconcile.js';
+import { evaluateToolPermission } from '../../src/runtime/sdk-runtime.js';
+import { minimatch } from '../../src/lib/glob.js';
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execSync } from 'node:child_process';
@@ -41,9 +43,8 @@ describe('Tool Profiles', () => {
     expect(tools).not.toContain('Bash');
   });
 
-  it('unknown role falls back to builder', () => {
-    const tools = getToolProfile('unknown-role');
-    expect(tools).toEqual(ROLE_TOOL_PROFILES['builder']!.tools);
+  it('unknown role fails closed by throwing an error', () => {
+    expect(() => getToolProfile('unknown-role')).toThrow(/Unknown worker role/);
   });
 
   it('all defined roles have tools', () => {
@@ -150,22 +151,150 @@ describe('Diff Reconciliation', () => {
     }
   });
 
-  it('warns about files outside allowed scope', () => {
+  it('blocks files outside allowed scope (including out-of-scope test files)', () => {
     setupGitWorktree();
     try {
       writeFileSync(join(worktreePath, 'outside.ts'), 'out of scope');
+      writeFileSync(join(worktreePath, 'sneaky.test.ts'), 'out of scope test');
 
       writeFileSync(join(outputDir, 'artifacts.json'), JSON.stringify({
-        files_created: ['outside.ts'],
+        files_created: ['outside.ts', 'sneaky.test.ts'],
+        files_modified: [],
+        files_deleted: [],
+        test_files: ['sneaky.test.ts'],
+      }));
+
+      const result = reconcileOutput(worktreePath, outputDir, ['src/allowed.ts'], []);
+      expect(result.pass).toBe(false);
+      expect(result.errors.some(e => e.includes('outside.ts') && e.includes('outside allowed scope'))).toBe(true);
+      expect(result.errors.some(e => e.includes('sneaky.test.ts') && e.includes('outside allowed scope'))).toBe(true);
+    } finally {
+      teardown();
+    }
+  });
+
+  it('catches hidden committed changes against baseCommit via reconcileOutputAsync', async () => {
+    setupGitWorktree();
+    try {
+      const baseCommit = execSync('git rev-parse HEAD', { cwd: worktreePath, encoding: 'utf-8' }).trim();
+      writeFileSync(join(worktreePath, 'hidden-secret.ts'), 'secret edit');
+      execSync('git add hidden-secret.ts && git commit -m "hide edit"', { cwd: worktreePath, stdio: 'pipe' });
+
+      writeFileSync(join(outputDir, 'artifacts.json'), JSON.stringify({
+        files_created: [],
         files_modified: [],
         files_deleted: [],
         test_files: [],
       }));
 
-      const result = reconcileOutput(worktreePath, outputDir, ['src/allowed.ts'], []);
-      expect(result.warnings.some(w => w.includes('outside allowed scope'))).toBe(true);
+      const result = await reconcileOutputAsync(worktreePath, outputDir, ['src/**'], ['hidden-secret.ts'], baseCommit);
+      expect(result.pass).toBe(false);
+      expect(result.undeclaredFiles).toContain('hidden-secret.ts');
+      expect(result.errors.some(e => e.includes('Forbidden file touched: hidden-secret.ts'))).toBe(true);
     } finally {
       teardown();
+    }
+  });
+
+  it('parsePorcelainStatusZ handles created, modified, staged, deleted, and renamed files', () => {
+    const raw = '?? new.ts\0 M mod.ts\0A  added.ts\0 D gone.ts\0R  dest.ts\0src.ts\0';
+    const diff = parsePorcelainStatusZ(raw);
+    expect(diff.created).toEqual(expect.arrayContaining(['new.ts', 'added.ts', 'dest.ts']));
+    expect(diff.modified).toContain('mod.ts');
+    expect(diff.deleted).toEqual(expect.arrayContaining(['gone.ts', 'src.ts']));
+  });
+});
+
+describe('Glob Path Normalization Security', () => {
+  it('blocks traversal escapes and absolute paths', () => {
+    expect(minimatch('src/../.env', 'src/**')).toBe(false);
+    expect(minimatch('src/a/../../.env', 'src/**')).toBe(false);
+    expect(minimatch('../.env', '**')).toBe(false);
+    expect(minimatch('/etc/passwd', '**')).toBe(false);
+    expect(minimatch('C:/Windows/System32/cmd.exe', '**')).toBe(false);
+  });
+
+  it('canonicalizes ./ and nested segments when matching forbidden and allowed patterns', () => {
+    expect(minimatch('./src/auth/secrets.ts', 'src/auth/secrets.ts')).toBe(true);
+    expect(minimatch('src/sub/../auth/secrets.ts', 'src/auth/secrets.ts')).toBe(true);
+    expect(minimatch('src/a/b/c.ts', 'src/**/*.ts')).toBe(true);
+    expect(minimatch('src/c.ts', 'src/**/*.ts')).toBe(true);
+  });
+});
+
+describe('SDK Worker Tool Permission Guard', () => {
+  const baseDir = join(tmpdir(), `mc-perm-test-${Date.now()}`);
+  const repoDir = join(baseDir, 'repo');
+  const worktreeDir = join(repoDir, '.multi-claude', 'worktrees', 'pkt-1');
+  const outputDir = join(repoDir, '.multi-claude', 'workers', 'pkt-1');
+
+  function setupDirs() {
+    mkdirSync(worktreeDir, { recursive: true });
+    mkdirSync(outputDir, { recursive: true });
+    writeFileSync(join(repoDir, '.multi-claude', 'execution.db'), 'sqlite');
+    writeFileSync(join(worktreeDir, 'index.ts'), 'export const a = 1;');
+  }
+
+  function cleanupDirs() {
+    try { rmSync(baseDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+
+  it('allows file tools inside worktree and outputDir, denies escapes and execution.db, and writes audit log', () => {
+    setupDirs();
+    try {
+      const ctx = {
+        role: 'builder',
+        worktreePath: worktreeDir,
+        outputDir,
+        allowedTools: getToolProfile('builder'),
+        auditLogPath: join(outputDir, 'permission-audit.jsonl'),
+      };
+
+      expect(evaluateToolPermission(ctx, 'Read', { file_path: join(worktreeDir, 'index.ts') }).allow).toBe(true);
+      expect(evaluateToolPermission(ctx, 'Write', { file_path: join(outputDir, 'artifacts.json') }).allow).toBe(true);
+
+      const dbDeny = evaluateToolPermission(ctx, 'Read', { file_path: '../../execution.db' });
+      expect(dbDeny.allow).toBe(false);
+
+      const escapeDeny = evaluateToolPermission(ctx, 'Write', { file_path: join(baseDir, 'outside.txt') });
+      expect(escapeDeny.allow).toBe(false);
+
+      expect(existsSync(ctx.auditLogPath)).toBe(true);
+      const lines = readFileSync(ctx.auditLogPath, 'utf-8').trim().split('\n');
+      expect(lines.length).toBe(2);
+    } finally {
+      cleanupDirs();
+    }
+  });
+
+  it('enforces Bash command policy for builders and strict allowlist for verifiers', () => {
+    setupDirs();
+    try {
+      const builderCtx = {
+        role: 'builder',
+        worktreePath: worktreeDir,
+        outputDir,
+        allowedTools: getToolProfile('builder'),
+      };
+
+      expect(evaluateToolPermission(builderCtx, 'Bash', { command: 'npm test' }).allow).toBe(true);
+      expect(evaluateToolPermission(builderCtx, 'Bash', { command: 'multi-claude approve --scope-id x' }).allow).toBe(false);
+      expect(evaluateToolPermission(builderCtx, 'Bash', { command: 'cat ../../execution.db' }).allow).toBe(false);
+      expect(evaluateToolPermission(builderCtx, 'Bash', { command: 'cat ~/.ssh/id_rsa' }).allow).toBe(false);
+
+      const verifierCtx = {
+        role: 'verifier-checklist',
+        worktreePath: worktreeDir,
+        outputDir,
+        allowedTools: getToolProfile('verifier-checklist'),
+        allowedVerificationCommands: ['npm run typecheck', 'npm test'],
+      };
+
+      expect(evaluateToolPermission(verifierCtx, 'Bash', { command: 'npm run typecheck' }).allow).toBe(true);
+      expect(evaluateToolPermission(verifierCtx, 'Bash', { command: 'rm -rf .' }).allow).toBe(false);
+      expect(evaluateToolPermission(verifierCtx, 'Write', { file_path: join(worktreeDir, 'index.ts') }).allow).toBe(false);
+    } finally {
+      cleanupDirs();
     }
   });
 });

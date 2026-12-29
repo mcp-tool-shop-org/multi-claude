@@ -26,6 +26,7 @@ const MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_routes_queue_item ON routing_routes(queue_item_id)`,
   `CREATE INDEX IF NOT EXISTS idx_routes_lane ON routing_routes(lane, status)`,
   `CREATE INDEX IF NOT EXISTS idx_routes_status ON routing_routes(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_routes_queue_status_routed ON routing_routes(queue_item_id, status, routed_at)`,
 
   `CREATE TABLE IF NOT EXISTS routing_events (
     event_id INTEGER PRIMARY KEY AUTOINCREMENT,

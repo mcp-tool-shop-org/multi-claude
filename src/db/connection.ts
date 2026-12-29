@@ -6,11 +6,20 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = join(__dirname, 'schema.sql');
 
-export function openDb(dbPath: string): Database.Database {
-  const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+export interface OpenDbOptions {
+  readonly?: boolean;
+}
+
+export function openDb(dbPath: string, opts?: OpenDbOptions): Database.Database {
+  const readonly = opts?.readonly === true;
+  const db = new Database(dbPath, readonly ? { readonly: true } : undefined);
+  if (!readonly) {
+    db.pragma('journal_mode = WAL');
+    db.pragma('synchronous = NORMAL');
+    db.pragma('foreign_keys = ON');
+  }
   db.pragma('busy_timeout = 5000');
+  db.pragma('cache_size = -16000');
   return db;
 }
 

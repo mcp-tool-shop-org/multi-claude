@@ -32,9 +32,27 @@ describe('Database schema', () => {
     }
   });
 
-  it('creates all 19 tables', () => {
+  it('creates all 20 tables (including hook_decisions)', () => {
     const health = healthCheck(db);
-    expect(health.tables).toBe(19);
+    expect(health.tables).toBe(20);
+  });
+
+  it('configures WAL synchronous NORMAL and 16MB cache_size pragmas', () => {
+    // PRAGMA synchronous = NORMAL returns 1 in SQLite
+    expect(db.pragma('synchronous', { simple: true })).toBe(1);
+    expect(db.pragma('cache_size', { simple: true })).toBe(-16000);
+  });
+
+  it('indexes hook_decisions by timestamp DESC and feature_id', () => {
+    const planFeature = db.prepare(
+      `EXPLAIN QUERY PLAN SELECT COUNT(*) FROM hook_decisions WHERE feature_id = 'feat-1'`,
+    ).all() as Array<{ detail: string }>;
+    expect(planFeature.some(r => r.detail.includes('idx_hook_decisions_feature'))).toBe(true);
+
+    const planTs = db.prepare(
+      `EXPLAIN QUERY PLAN SELECT * FROM hook_decisions ORDER BY timestamp DESC LIMIT 20`,
+    ).all() as Array<{ detail: string }>;
+    expect(planTs.some(r => r.detail.includes('idx_hook_decisions_timestamp'))).toBe(true);
   });
 
   it('enables WAL mode', () => {

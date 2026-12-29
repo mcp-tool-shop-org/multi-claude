@@ -483,3 +483,24 @@ CREATE TABLE IF NOT EXISTS run_blueprints (
 CREATE INDEX IF NOT EXISTS idx_run_plans_frozen ON run_plans(frozen);
 CREATE INDEX IF NOT EXISTS idx_run_blueprints_plan ON run_blueprints(plan_id);
 CREATE INDEX IF NOT EXISTS idx_run_blueprints_frozen ON run_blueprints(frozen);
+
+-- ── Hook Decisions ────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS hook_decisions (
+  id TEXT PRIMARY KEY,
+  timestamp TEXT NOT NULL,
+  event TEXT NOT NULL,
+  event_entity_id TEXT NOT NULL,
+  feature_id TEXT NOT NULL,
+  conditions_json TEXT NOT NULL,
+  rule_matched TEXT,
+  action TEXT,
+  packets_json TEXT NOT NULL DEFAULT '[]',
+  mode TEXT NOT NULL,
+  operator_decision TEXT NOT NULL DEFAULT 'pending',
+  executed INTEGER NOT NULL DEFAULT 0,
+  reason TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_hook_decisions_timestamp ON hook_decisions(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_hook_decisions_feature ON hook_decisions(feature_id);

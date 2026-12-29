@@ -304,11 +304,14 @@ describe('Property-based fuzz tests (fast-check)', () => {
         { numRuns: 200 },
       );
 
+      const safeSegment = fc.stringMatching(/^[a-z0-9_-]{1,12}$/);
       fc.assert(
         fc.property(
-          fc.stringMatching(/^[a-z0-9_/.-]{1,40}$/),
+          fc.array(safeSegment, { minLength: 1, maxLength: 4 }).map((segs) => segs.join('/')),
           (literalPath) => {
             expect(minimatch(literalPath, literalPath)).toBe(true);
+            expect(minimatch('/' + literalPath, '**')).toBe(false);
+            expect(minimatch('../' + literalPath, '**')).toBe(false);
           },
         ),
         { numRuns: 100 },

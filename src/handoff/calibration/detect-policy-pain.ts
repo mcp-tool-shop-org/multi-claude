@@ -5,8 +5,9 @@
  * Every signal binds to specific metrics and outcome evidence.
  */
 
-import type { RoutingLane } from '../routing/types.js';
+import type { Route, RoutingLane } from '../routing/types.js';
 import type { OutcomeStore } from '../outcome/outcome-store.js';
+import type { Outcome } from '../outcome/types.js';
 import type { RoutingStore } from '../routing/routing-store.js';
 import type {
   PolicyFitness,
@@ -17,6 +18,11 @@ import type {
 } from './types.js';
 import { DEFAULT_CALIBRATION_THRESHOLDS } from './types.js';
 
+export interface PainDetectionCache {
+  closedOutcomes?: Outcome[];
+  activeRoutes?: Map<string, Route>;
+}
+
 /**
  * Detect pain signals from policy fitness and lane fitness data.
  */
@@ -26,8 +32,36 @@ export function detectPolicyPain(
   outcomeStore: OutcomeStore,
   routingStore: RoutingStore,
   thresholds: CalibrationThresholds = DEFAULT_CALIBRATION_THRESHOLDS,
+  cache?: PainDetectionCache,
 ): PainSignal[] {
   const signals: PainSignal[] = [];
+
+  // Memoize closed-outcome queries per policySetId and batched routes so evidence lookups never repeat full scans or N+1 route queries
+  const closedOutcomesCache = new Map<string, Outcome[]>();
+  const defaultPolicyKey = policyFitness?.policySetId ?? (laneFitness[0]?.policySetId ?? null);
+  if (cache?.closedOutcomes) {
+    closedOutcomesCache.set(defaultPolicyKey ?? '__all__', cache.closedOutcomes);
+  }
+
+  const getClosedOutcomes = (policySetId: string | null): Outcome[] => {
+    const key = policySetId ?? '__all__';
+    let list = closedOutcomesCache.get(key);
+    if (!list) {
+      list = outcomeStore.listOutcomes(
+        policySetId ? { policySetId, status: 'closed' } : { status: 'closed' },
+      );
+      closedOutcomesCache.set(key, list);
+    }
+    return list;
+  };
+
+  let cachedRoutes: Map<string, Route> | null = cache?.activeRoutes ?? null;
+  const getActiveRoutes = (outcomes: Outcome[]): Map<string, Route> => {
+    if (!cachedRoutes) {
+      cachedRoutes = routingStore.getActiveRoutesBatch(outcomes.map(o => o.queueItemId));
+    }
+    return cachedRoutes;
+  };
 
   // Policy-level pain
   if (policyFitness && policyFitness.closedOutcomes >= thresholds.minOutcomesForCalibration) {
@@ -42,7 +76,7 @@ export function detectPolicyPain(
           metric: 'churnRate',
           observedValue: policyFitness.churnRate,
           thresholdValue: thresholds.churnRateThreshold,
-          outcomeIds: getChurnOutcomeIds(outcomeStore, policyFitness.policySetId),
+          outcomeIds: getChurnOutcomeIds(getClosedOutcomes(policyFitness.policySetId)),
           sampleSize: policyFitness.closedOutcomes,
         },
       });
@@ -59,7 +93,7 @@ export function detectPolicyPain(
           metric: 'recoveryRate',
           observedValue: policyFitness.recoveryRate,
           thresholdValue: thresholds.recoveryRateThreshold,
-          outcomeIds: getRecoveryOutcomeIds(outcomeStore, policyFitness.policySetId),
+          outcomeIds: getRecoveryOutcomeIds(getClosedOutcomes(policyFitness.policySetId)),
           sampleSize: policyFitness.closedOutcomes,
         },
       });
@@ -76,7 +110,7 @@ export function detectPolicyPain(
           metric: 'interventionRate',
           observedValue: policyFitness.interventionRate,
           thresholdValue: thresholds.interventionRateThreshold,
-          outcomeIds: getInterventionOutcomeIds(outcomeStore, policyFitness.policySetId),
+          outcomeIds: getInterventionOutcomeIds(getClosedOutcomes(policyFitness.policySetId)),
           sampleSize: policyFitness.closedOutcomes,
         },
       });
@@ -117,7 +151,7 @@ export function detectPolicyPain(
             metric: 'avgOverflowPerOutcome',
             observedValue: avgOverflow,
             thresholdValue: thresholds.overflowPressureThreshold,
-            outcomeIds: getLaneOutcomeIds(outcomeStore, routingStore, lf.lane, lf.policySetId),
+            outcomeIds: getLaneOutcomeIds(getClosedOutcomes(lf.policySetId), getActiveRoutes(getClosedOutcomes(lf.policySetId)), lf.lane),
             sampleSize: lf.closedOutcomes,
           },
         });
@@ -136,7 +170,7 @@ export function detectPolicyPain(
           metric: 'avgReroutesPerOutcome',
           observedValue: avgReroutes,
           thresholdValue: thresholds.routingChurnThreshold,
-          outcomeIds: getLaneOutcomeIds(outcomeStore, routingStore, lf.lane, lf.policySetId),
+          outcomeIds: getLaneOutcomeIds(getClosedOutcomes(lf.policySetId), getActiveRoutes(getClosedOutcomes(lf.policySetId)), lf.lane),
           sampleSize: lf.closedOutcomes,
         },
       });
@@ -153,7 +187,7 @@ export function detectPolicyPain(
           metric: 'laneChurnRate',
           observedValue: lf.churnRate,
           thresholdValue: thresholds.churnRateThreshold,
-          outcomeIds: getLaneOutcomeIds(outcomeStore, routingStore, lf.lane, lf.policySetId),
+          outcomeIds: getLaneOutcomeIds(getClosedOutcomes(lf.policySetId), getActiveRoutes(getClosedOutcomes(lf.policySetId)), lf.lane),
           sampleSize: lf.closedOutcomes,
         },
       });
@@ -170,7 +204,7 @@ export function detectPolicyPain(
           metric: 'laneInterventionRate',
           observedValue: lf.interventionRate,
           thresholdValue: thresholds.interventionRateThreshold,
-          outcomeIds: getLaneOutcomeIds(outcomeStore, routingStore, lf.lane, lf.policySetId),
+          outcomeIds: getLaneOutcomeIds(getClosedOutcomes(lf.policySetId), getActiveRoutes(getClosedOutcomes(lf.policySetId)), lf.lane),
           sampleSize: lf.closedOutcomes,
         },
       });
@@ -197,37 +231,30 @@ function msToMin(ms: number): number {
   return Math.round(ms / 60000);
 }
 
-function getChurnOutcomeIds(store: OutcomeStore, policySetId: string): string[] {
-  return store.listOutcomes({ policySetId, status: 'closed' })
+function getChurnOutcomeIds(outcomes: Outcome[]): string[] {
+  return outcomes
     .filter(o => o.resolutionQuality === 'churn_heavy')
     .map(o => o.outcomeId);
 }
 
-function getRecoveryOutcomeIds(store: OutcomeStore, policySetId: string): string[] {
-  return store.listOutcomes({ policySetId, status: 'closed' })
+function getRecoveryOutcomeIds(outcomes: Outcome[]): string[] {
+  return outcomes
     .filter(o => o.resolutionQuality === 'recovery_heavy')
     .map(o => o.outcomeId);
 }
 
-function getInterventionOutcomeIds(store: OutcomeStore, policySetId: string): string[] {
-  return store.listOutcomes({ policySetId, status: 'closed' })
+function getInterventionOutcomeIds(outcomes: Outcome[]): string[] {
+  return outcomes
     .filter(o => o.resolutionQuality === 'intervention_assisted')
     .map(o => o.outcomeId);
 }
 
 function getLaneOutcomeIds(
-  store: OutcomeStore,
-  routingStore: RoutingStore,
+  outcomes: Outcome[],
+  activeRoutes: Map<string, Route>,
   lane: RoutingLane,
-  policySetId: string | null,
 ): string[] {
-  const outcomes = store.listOutcomes(
-    policySetId ? { policySetId, status: 'closed' } : { status: 'closed' },
-  );
   return outcomes
-    .filter(o => {
-      const route = routingStore.getActiveRoute(o.queueItemId);
-      return route?.lane === lane;
-    })
+    .filter(o => activeRoutes.get(o.queueItemId)?.lane === lane)
     .map(o => o.outcomeId);
 }
