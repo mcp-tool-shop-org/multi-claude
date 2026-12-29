@@ -166,6 +166,9 @@ function isAllowedWorkspacePath(
   canonicalOutputDir: string | null,
 ): { ok: true } | { ok: false; reason: string } {
   if (SAFE_DEVICE_PATHS.has(candidate)) return { ok: true };
+  if (process.platform !== 'win32' && (/^[A-Za-z]:[/\\]/.test(candidate) || candidate.startsWith('\\\\'))) {
+    return { ok: false, reason: `Path '${candidate}' escapes allowed worktree and output directory` };
+  }
   const canonical = resolveCanonicalPath(candidate, ctx.worktreePath);
   if (!canonical) {
     return { ok: false, reason: `Could not safely resolve path '${candidate}'` };
