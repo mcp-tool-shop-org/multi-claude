@@ -426,3 +426,97 @@ describe('Async Wave Concurrency, Trusted Snapshots & Real Reconciliation (c977d
     }
   });
 });
+
+describe('Monitor Poll Indexes & Bounded Promotion Query (a17cc9e4)', () => {
+  it('uses composite indexes with zero TEMP B-TREE sorts across supervisor, promotion, and intervention queries', () => {
+    const dbPath = tempDbPath();
+    const stores = openAllStores(dbPath);
+    try {
+      const explain = (sql: string, ...params: unknown[]): string => {
+        const rows = stores.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{ detail: string }>;
+        return rows.map(r => r.detail).join(' | ');
+      };
+
+      const svPlan = explain('SELECT * FROM supervisor_events ORDER BY created_at DESC, event_id DESC LIMIT ?', 50);
+      expect(svPlan).toContain('idx_supervisor_events_created');
+      expect(svPlan).not.toContain('USE TEMP B-TREE FOR ORDER BY');
+
+      const promoListPlan = explain('SELECT * FROM promotion_records WHERE 1=1 ORDER BY created_at DESC LIMIT ?', 10);
+      expect(promoListPlan).toContain('idx_promotion_created');
+      expect(promoListPlan).not.toContain('USE TEMP B-TREE FOR ORDER BY');
+
+      const promoEvPlan = explain('SELECT * FROM promotion_events WHERE promotion_id = ? ORDER BY created_at ASC', 'pr-1');
+      expect(promoEvPlan).toContain('idx_promotion_events_promo_created');
+      expect(promoEvPlan).not.toContain('USE TEMP B-TREE FOR ORDER BY');
+
+      const promoRecentPlan = explain('SELECT * FROM promotion_events ORDER BY created_at DESC LIMIT ?', 50);
+      expect(promoRecentPlan).toContain('idx_promotion_events_created');
+      expect(promoRecentPlan).not.toContain('USE TEMP B-TREE FOR ORDER BY');
+
+      const snapPlan = explain('SELECT * FROM intervention_health_snapshots WHERE lane = ? ORDER BY created_at DESC LIMIT 1', 'reviewer');
+      expect(snapPlan).toContain('idx_intervention_snapshots_lane_created');
+      expect(snapPlan).not.toContain('USE TEMP B-TREE FOR ORDER BY');
+    } finally {
+      stores.db.close();
+      try { unlinkSync(dbPath); } catch { /* ignore */ }
+    }
+  });
+
+  it('executes <= 5 SQL queries in queryActivity even with 25 promotions and surfaces new events on old promotions', () => {
+    const dbPath = tempDbPath();
+    const stores = openAllStores(dbPath);
+    try {
+      for (let i = 0; i < 25; i++) {
+        const promoId = `promo-${String(i).padStart(2, '0')}`;
+        const createdAt = `2026-03-01T00:${String(i).padStart(2, '0')}:00Z`;
+        stores.promotionStore.insertPromotion({
+          promotionId: promoId,
+          proposalIds: [`adj-${i}`],
+          sourceCalibrationReportId: 'cal-1',
+          candidatePolicySetId: `pol-cand-${i}`,
+          baselinePolicySetId: 'pol-base',
+          scope: 'global',
+          status: 'draft',
+          trialScope: null,
+          createdAt,
+          trialStartedAt: null,
+          trialEndedAt: null,
+          decisionAt: null,
+          createdBy: 'op',
+        });
+        stores.promotionStore.insertEvent({
+          promotionId: promoId,
+          kind: 'created',
+          fromStatus: null,
+          toStatus: 'draft',
+          reason: `created ${i}`,
+          actor: 'op',
+          detail: null,
+          createdAt,
+        });
+      }
+
+      // Emit a brand-new event on the OLDEST promotion (promo-00)
+      stores.promotionStore.insertEvent({
+        promotionId: 'promo-00',
+        kind: 'promoted',
+        fromStatus: 'promotion_eligible',
+        toStatus: 'promoted',
+        reason: 'late promotion of oldest record',
+        actor: 'op',
+        detail: null,
+        createdAt: '2026-12-29T23:59:59Z',
+      });
+
+      const prepareSpy = vi.spyOn(stores.db, 'prepare');
+      const events = queryActivity(stores, { limit: 50 });
+      expect(prepareSpy.mock.calls.length).toBeLessThanOrEqual(5);
+      expect(events[0]?.id).toContain('promo-00');
+      expect(events[0]?.detail).toContain('late promotion of oldest record');
+      prepareSpy.mockRestore();
+    } finally {
+      stores.db.close();
+      try { unlinkSync(dbPath); } catch { /* ignore */ }
+    }
+  });
+});

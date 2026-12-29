@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { scoreRun } from '../fitness/engine.js';
 import { METRIC_REGISTRY, validateRegistryWeights } from '../fitness/metrics.js';
 import { openDb } from '../db/connection.js';
+import { isUnknownArray, parseJsonOrDefault } from '../lib/json-parse.js';
 
 export function fitnessCommand(): Command {
   const cmd = new Command('fitness').description('Factory fitness scoring');
@@ -61,7 +62,7 @@ export function fitnessCommand(): Command {
               lawfulness: score.lawfulness_score,
               collaboration: score.collaboration_score,
               velocity: score.velocity_score,
-              penalties: JSON.parse(score.penalties_json as string),
+              penalties: parseJsonOrDefault(score.penalties_json as string, isUnknownArray, []),
               scoringVersion: score.scoring_version,
               computedAt: score.computed_at,
             },

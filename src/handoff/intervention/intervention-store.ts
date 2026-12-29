@@ -6,6 +6,7 @@
 
 import type Database from 'better-sqlite3';
 import { migrateInterventionSchema } from './intervention-sql.js';
+import { isStringArray, parseJson } from '../../lib/json-parse.js';
 import type { RoutingLane } from '../routing/types.js';
 import type {
   HealthSnapshot,
@@ -147,7 +148,7 @@ function mapSnapshotRow(r: SnapshotRow): HealthSnapshot {
   return {
     snapshotId: r.snapshot_id, lane: r.lane as RoutingLane,
     healthState: r.health_state as HealthState,
-    breachCodes: JSON.parse(r.breach_codes) as BreachCode[],
+    breachCodes: parseJson(r.breach_codes, isStringArray, 'intervention_health_snapshots.breach_codes') as BreachCode[],
     activeCount: r.active_count, pendingCount: r.pending_count,
     overflowCount: r.overflow_count, starvedCount: r.starved_count,
     wipCap: r.wip_cap, createdAt: r.created_at,
@@ -164,7 +165,7 @@ function mapInterventionRow(r: InterventionRow): Intervention {
   return {
     interventionId: r.intervention_id, lane: r.lane as RoutingLane,
     action: r.action as InterventionAction, status: r.status as InterventionStatus,
-    breachCodes: JSON.parse(r.breach_codes) as BreachCode[],
+    breachCodes: parseJson(r.breach_codes, isStringArray, 'intervention_actions.breach_codes') as BreachCode[],
     reason: r.reason, actor: r.actor, triggeredAt: r.triggered_at,
     resolvedAt: r.resolved_at, resolvedBy: r.resolved_by, resolveReason: r.resolve_reason,
   };
@@ -181,7 +182,7 @@ function mapEventRow(r: EventRow): InterventionEvent {
     interventionId: r.intervention_id, lane: r.lane as RoutingLane,
     kind: r.kind as InterventionEventKind,
     fromState: r.from_state as HealthState, toState: r.to_state as HealthState,
-    breachCodes: JSON.parse(r.breach_codes) as BreachCode[],
+    breachCodes: parseJson(r.breach_codes, isStringArray, 'intervention_events.breach_codes') as BreachCode[],
     action: r.action as InterventionAction | null,
     reasonCode: r.reason_code as InterventionEvent['reasonCode'],
     reason: r.reason, actor: r.actor, createdAt: r.created_at,

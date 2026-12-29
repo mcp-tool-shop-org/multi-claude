@@ -21,11 +21,16 @@ import type {
 } from '../types/approval.js';
 import { checkPromotion } from './promotion-check.js';
 import { checkApprovalValidity } from './approval-invalidation.js';
-import { recordApproval, getLatestApproval, invalidateApproval } from './approval-store.js';
-import { recordAudit } from './audit-trail.js';
+import {
+  ensureApprovalTableWithDb,
+  recordApprovalWithDb,
+  getLatestApproval,
+  invalidateApproval,
+} from './approval-store.js';
+import { ensureAuditTableWithDb, recordAudit, recordAuditWithDb } from './audit-trail.js';
 import { deriveRunHandoff } from './run-handoff.js';
 import { nowISO } from '../lib/ids.js';
-import { openDb } from '../db/connection.js';
+import { openDb, withDb } from '../db/connection.js';
 import { HandoffStore, migrateHandoffSchema } from '../handoff/index.js';
 import { resolveApprovalHandoff } from '../handoff/api/resolve-approval-handoff.js';
 import type { ModelAdapterName } from '../handoff/api/render-handoff.js';
@@ -127,27 +132,34 @@ export function executeApprove(input: ApproveInput): ApproveResult {
   // Create binding (with spine traceability if available)
   const binding = createBinding(handoff, promotionCheck, spine);
 
-  // Record approval
-  const approval = recordApproval(input.dbPath, {
-    runId: handoff.runId,
-    status: 'approved',
-    approver: input.approver,
-    reason: input.reason,
-    binding,
-  });
+  // Record approval and audit atomically in a single SQLite transaction
+  const approval = withDb(input.dbPath, (db) => {
+    ensureApprovalTableWithDb(db);
+    ensureAuditTableWithDb(db);
+    return db.transaction(() => {
+      const recorded = recordApprovalWithDb(db, {
+        runId: handoff.runId,
+        status: 'approved',
+        approver: input.approver,
+        reason: input.reason,
+        binding,
+      });
 
-  // Record audit trail
-  recordAudit(input.dbPath, {
-    actor: input.approver,
-    action: 'approve_promotion',
-    targetType: 'run',
-    targetId: handoff.runId,
-    beforeState: promotionCheck.eligibility,
-    afterState: 'approved',
-    reason: input.reason,
-    command: `multi-claude console approve --run ${handoff.runId}`,
-    success: true,
-    error: null,
+      recordAuditWithDb(db, {
+        actor: input.approver,
+        action: 'approve_promotion',
+        targetType: 'run',
+        targetId: handoff.runId,
+        beforeState: promotionCheck.eligibility,
+        afterState: 'approved',
+        reason: input.reason,
+        command: `multi-claude console approve --run ${handoff.runId}`,
+        success: true,
+        error: null,
+      });
+
+      return recorded;
+    })();
   });
 
   return {
@@ -171,25 +183,33 @@ export function executeReject(input: RejectInput): RejectResult | null {
   const spine = trySpineResolution(input.dbPath, handoff.runId, 'approver');
   const binding = createBinding(handoff, promotionCheck, spine);
 
-  const approval = recordApproval(input.dbPath, {
-    runId: handoff.runId,
-    status: 'rejected',
-    approver: input.approver,
-    reason: input.reason,
-    binding,
-  });
+  const approval = withDb(input.dbPath, (db) => {
+    ensureApprovalTableWithDb(db);
+    ensureAuditTableWithDb(db);
+    return db.transaction(() => {
+      const recorded = recordApprovalWithDb(db, {
+        runId: handoff.runId,
+        status: 'rejected',
+        approver: input.approver,
+        reason: input.reason,
+        binding,
+      });
 
-  recordAudit(input.dbPath, {
-    actor: input.approver,
-    action: 'reject_promotion',
-    targetType: 'run',
-    targetId: handoff.runId,
-    beforeState: promotionCheck.eligibility,
-    afterState: 'rejected',
-    reason: input.reason,
-    command: `multi-claude console approve --run ${handoff.runId}`,
-    success: true,
-    error: null,
+      recordAuditWithDb(db, {
+        actor: input.approver,
+        action: 'reject_promotion',
+        targetType: 'run',
+        targetId: handoff.runId,
+        beforeState: promotionCheck.eligibility,
+        afterState: 'rejected',
+        reason: input.reason,
+        command: `multi-claude console reject --run ${handoff.runId}`,
+        success: true,
+        error: null,
+      });
+
+      return recorded;
+    })();
   });
 
   return {
@@ -291,8 +311,9 @@ function trySpineResolution(
       spineRenderEventId: result.renderEventId,
       spineOutputHash: result.outputHash,
     };
-  } catch {
-    // Spine tables may not exist or other DB issues — fall through silently
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[multi-claude approval] Unexpected spine resolution error for run '${runId}': ${message}`);
     return null;
   } finally {
     db.close();

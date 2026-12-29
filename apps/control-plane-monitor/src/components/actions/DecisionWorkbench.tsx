@@ -37,7 +37,7 @@ export function DecisionWorkbench({ workbench, affordance, onDecide, pending }: 
 
   return (
     <div className="card space-y-4">
-      <h3 className="text-xs text-muted uppercase tracking-wider">Decision Workbench</h3>
+      <h2 className="text-xs text-muted uppercase tracking-wider">Decision Workbench</h2>
 
       {/* Brief header */}
       <div className="flex flex-wrap items-center gap-3 text-xs">

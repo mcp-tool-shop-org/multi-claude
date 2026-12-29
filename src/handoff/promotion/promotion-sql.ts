@@ -32,6 +32,8 @@ const PROMOTION_SCHEMA = `
     ON promotion_records(candidate_policy_set_id);
   CREATE INDEX IF NOT EXISTS idx_promotion_baseline
     ON promotion_records(baseline_policy_set_id);
+  CREATE INDEX IF NOT EXISTS idx_promotion_created
+    ON promotion_records(created_at DESC);
 
   CREATE TABLE IF NOT EXISTS promotion_events (
     promotion_id  TEXT NOT NULL,
@@ -46,6 +48,10 @@ const PROMOTION_SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_promotion_events_id
     ON promotion_events(promotion_id);
+  CREATE INDEX IF NOT EXISTS idx_promotion_events_created
+    ON promotion_events(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_promotion_events_promo_created
+    ON promotion_events(promotion_id, created_at ASC);
 
   CREATE TABLE IF NOT EXISTS promotion_comparisons (
     comparison_id             TEXT PRIMARY KEY,

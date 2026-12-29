@@ -1,12 +1,14 @@
 import { Command } from 'commander';
 import { exec, execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type Database from 'better-sqlite3';
-import { openDb } from '../db/connection.js';
+import { openDb, withDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { generateId, nowISO } from '../lib/ids.js';
+import { isStringArray, isUnknownArray, parseJsonOrDefault } from '../lib/json-parse.js';
 import { runRender } from './render.js';
 import { runClaim, runProgress, endAttempt } from './claim.js';
 import {
@@ -15,16 +17,30 @@ import {
   resolveContainedWorktreePaths,
   runGitSerialized,
 } from '../runtime/cleanup.js';
-import { reconcileOutputAsync } from '../runtime/reconcile.js';
+import {
+  getActualDiffAsync,
+  reconcileOutputAsync,
+  type ActualDiff,
+} from '../runtime/reconcile.js';
+import { validateArtifactManifest, type ArtifactManifest } from '../schema/submission.js';
 import { runSubmit } from './submit.js';
 import { runVerify } from './verify.js';
 import { runPromote } from './promote.js';
 import type { McfResult } from '../types/common.js';
 import { runIntegrate } from './integrate.js';
 import { launchWorkerSession } from '../runtime/sdk-runtime.js';
-import { registerSession, unregisterSession, stopAllSessions, stopSession } from '../runtime/session-registry.js';
+import {
+  isProcessAlive,
+  isStopRequestAcknowledged,
+  registerSession,
+  requestCrossProcessStop,
+  startStopRequestPoller,
+  stopAllSessions,
+  stopSession,
+  unregisterSession,
+} from '../runtime/session-registry.js';
 import { emitHookEvent } from '../hooks/engine.js';
-import type { WorkerSessionResult, StopReason } from '../runtime/types.js';
+import type { WorkerConfig, WorkerSessionHandle, WorkerSessionResult, StopReason } from '../runtime/types.js';
 import { HandoffStore, migrateHandoffSchema } from '../handoff/index.js';
 import { bridgeExecutionPacket } from '../handoff/bridge/execution-to-handoff.js';
 import { createHandoff } from '../handoff/api/create-handoff.js';
@@ -131,11 +147,28 @@ const LAYER_ORDER: Record<string, number> = {
 
 const WORKER_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
+export interface AutoRunAdapters {
+  launchWorkerSession?: (config: WorkerConfig) => WorkerSessionHandle;
+  createWorktreeAsync?: (
+    repoRoot: string,
+    packetId: string,
+  ) => Promise<{ worktreePath: string; branchName: string; baseCommit?: string }>;
+  getActualDiffAsync?: (worktreePath: string, baseCommit?: string) => Promise<ActualDiff>;
+  verifyWorkerOutputAsync?: typeof verifyWorkerOutputAsync;
+  emitHookEvent?: typeof emitHookEvent;
+  cleanupOnStopAsync?: typeof cleanupOnStopAsync;
+  runClaim?: typeof runClaim;
+  runProgress?: typeof runProgress;
+  runRender?: typeof runRender;
+  endAttempt?: typeof endAttempt;
+  runPromote?: typeof runPromote;
+  stopPollIntervalMs?: number;
+}
+
 // ─── Wave Computation ───────────────────────────────────────────
 
-function computeWaves(dbPath: string, featureId: string): McfResult<PlanResult> {
-  const db = openDb(dbPath);
-  try {
+export function computeWaves(dbPath: string, featureId: string): McfResult<PlanResult> {
+  return withDb(dbPath, (db) => {
     const feature = db.prepare('SELECT * FROM features WHERE feature_id = ?').get(featureId) as Record<string, unknown> | undefined;
     if (!feature) {
       return mcfError('multi-claude auto plan', ERR.FEATURE_NOT_FOUND, `Feature '${featureId}' not found`, { feature_id: featureId });
@@ -182,7 +215,15 @@ function computeWaves(dbPath: string, featureId: string): McfResult<PlanResult> 
           ready.push({ packet_id: p.packet_id, layer: p.layer, role: p.role, playbook_id: p.playbook_id, goal: p.goal });
         }
       }
-      if (ready.length === 0) break;
+      if (ready.length === 0) {
+        const cyclicIds = remaining.map(p => p.packet_id);
+        return mcfError(
+          'multi-claude auto plan',
+          ERR.CIRCULAR_DEPENDENCY,
+          `Circular or unsatisfiable packet dependencies detected: ${cyclicIds.join(', ')}`,
+          { feature_id: featureId, cyclic_packets: cyclicIds },
+        );
+      }
       ready.sort((a, b) => (LAYER_ORDER[a.layer] ?? 99) - (LAYER_ORDER[b.layer] ?? 99));
       waves.push({ wave: waveNum, packets: ready });
       for (const p of ready) assigned.add(p.packet_id);
@@ -199,9 +240,7 @@ function computeWaves(dbPath: string, featureId: string): McfResult<PlanResult> 
       result: { feature_id: featureId, total_waves: waves.length, total_packets: waves.reduce((sum, w) => sum + w.packets.length, 0), waves, human_gates: humanGates },
       transitions: [],
     };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // ─── Worktree Management ────────────────────────────────────────
@@ -214,27 +253,34 @@ function getRepoRoot(dbPath: string): string {
 async function createWorktreeAsync(
   repoRoot: string,
   packetId: string,
-): Promise<{ worktreePath: string; branchName: string; baseCommit?: string }> {
+): Promise<{ worktreePath: string; branchName: string; baseCommit: string }> {
   const { worktreePath, branchName, worktreesBase } = resolveContainedWorktreePaths(repoRoot, packetId);
 
   return runGitSerialized(repoRoot, async () => {
     if (existsSync(worktreePath)) {
       try {
-        await execFileAsync('git', ['worktree', 'remove', '--force', worktreePath], { cwd: repoRoot });
+        await execFileAsync('git', ['worktree', 'remove', '--force', '--', worktreePath], { cwd: repoRoot });
       } catch { /* ignore */ }
     }
     try {
-      await execFileAsync('git', ['branch', '-D', branchName], { cwd: repoRoot });
+      await execFileAsync('git', ['branch', '-D', '--', branchName], { cwd: repoRoot });
     } catch { /* ignore */ }
 
     mkdirSync(worktreesBase, { recursive: true });
-    await execFileAsync('git', ['worktree', 'add', '-b', branchName, worktreePath], { cwd: repoRoot });
+    await execFileAsync('git', ['worktree', 'add', '-b', branchName, '--', worktreePath], { cwd: repoRoot });
 
-    let baseCommit: string | undefined;
+    let baseCommit: string;
     try {
       const { stdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: worktreePath, encoding: 'utf-8' });
-      baseCommit = stdout.trim() || undefined;
-    } catch { /* ignore */ }
+      baseCommit = stdout.trim();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Failed to resolve worktree base commit for '${packetId}': ${msg}`);
+    }
+
+    if (!baseCommit) {
+      throw new Error(`Empty base commit returned by git rev-parse HEAD for '${packetId}'`);
+    }
 
     return { worktreePath, branchName, baseCommit };
   });
@@ -244,10 +290,10 @@ async function createWorktreeAsync(
 export function cleanupWorktree(repoRoot: string, packetId: string): void {
   const { worktreePath, branchName } = resolveContainedWorktreePaths(repoRoot, packetId);
   try {
-    execFileSync('git', ['worktree', 'remove', '--force', worktreePath], { cwd: repoRoot, stdio: 'pipe' });
+    execFileSync('git', ['worktree', 'remove', '--force', '--', worktreePath], { cwd: repoRoot, stdio: 'pipe' });
   } catch { /* ignore */ }
   try {
-    execFileSync('git', ['branch', '-D', branchName], { cwd: repoRoot, stdio: 'pipe' });
+    execFileSync('git', ['branch', '-D', '--', branchName], { cwd: repoRoot, stdio: 'pipe' });
   } catch { /* ignore */ }
 }
 
@@ -273,22 +319,16 @@ export function snapshotPacketVerification(
   } | undefined;
 
   if (packet) {
-    try { allowedFiles = JSON.parse(packet.allowed_files) as string[]; } catch { allowedFiles = []; }
-    try { forbiddenFiles = JSON.parse(packet.forbidden_files) as string[]; } catch { forbiddenFiles = []; }
+    allowedFiles = parseJsonOrDefault(packet.allowed_files, isStringArray, []);
+    forbiddenFiles = parseJsonOrDefault(packet.forbidden_files, isStringArray, []);
 
     const profile = db.prepare(
       'SELECT steps FROM verification_profiles WHERE verification_profile_id = ?',
     ).get(packet.verification_profile_id) as { steps: string } | undefined;
 
     if (profile) {
-      try {
-        const parsed = JSON.parse(profile.steps);
-        if (Array.isArray(parsed)) {
-          steps = parsed as VerificationStep[];
-        }
-      } catch {
-        steps = [];
-      }
+      const parsed = parseJsonOrDefault(profile.steps, isUnknownArray, []);
+      steps = parsed as VerificationStep[];
     }
   }
 
@@ -331,7 +371,26 @@ function stopReasonToOutcome(stopReason: WorkerSessionResult['stopReason']): 'co
   }
 }
 
+/** Map StopReason (or crash) to valid SQLite packet_attempts.end_reason CHECK values */
+function stopReasonToAttemptEndReason(stopReason: StopReason | 'crashed'): 'failed' | 'expired' | 'abandoned' {
+  switch (stopReason) {
+    case 'timed_out': return 'expired';
+    case 'stopped': return 'abandoned';
+    default: return 'failed';
+  }
+}
+
 // ─── Submit & Verify Worker Output ──────────────────────────────
+
+interface PrecomputedPacketOutput {
+  artifactsJson?: string;
+  writebackJson?: string;
+  manifest?: ArtifactManifest;
+  actualDiff?: ActualDiff;
+  diffError?: string;
+  missingArtifacts?: boolean;
+  missingWriteback?: boolean;
+}
 
 function submitWorkerOutput(
   dbPath: string,
@@ -340,20 +399,33 @@ function submitWorkerOutput(
   workerId: string,
   worktreePath?: string,
   baseCommit?: string,
+  precomputed?: PrecomputedPacketOutput,
+  sharedDb?: Database.Database,
 ): McfResult<{ submission_id: string }> {
   const artifactsPath = join(outputDir, 'artifacts.json');
   const writebackPath = join(outputDir, 'writeback.json');
 
-  if (!existsSync(artifactsPath)) {
+  let artifactsJson = precomputed?.artifactsJson;
+  let writebackJson = precomputed?.writebackJson;
+
+  if (precomputed?.missingArtifacts || (!artifactsJson && !existsSync(artifactsPath))) {
     return mcfError('multi-claude auto run', ERR.INVALID_ARTIFACTS, `No artifacts.json found for ${packetId}`, { packet_id: packetId, output_dir: outputDir });
   }
-  if (!existsSync(writebackPath)) {
+  if (precomputed?.missingWriteback || (!writebackJson && !existsSync(writebackPath))) {
     return mcfError('multi-claude auto run', ERR.INVALID_WRITEBACK, `No writeback.json found for ${packetId}`, { packet_id: packetId, output_dir: outputDir });
   }
 
+  if (precomputed?.diffError) {
+    return mcfError('multi-claude auto run', ERR.WORKTREE_FAILED, `Worktree diff reconciliation failed: ${precomputed.diffError}`, { packet_id: packetId, worktree_path: worktreePath });
+  }
+
   // Read file CONTENTS — runSubmit expects JSON strings, not file paths
-  const artifactsJson = readFileSync(artifactsPath, 'utf-8');
-  const writebackJson = readFileSync(writebackPath, 'utf-8');
+  if (artifactsJson === undefined) {
+    artifactsJson = readFileSync(artifactsPath, 'utf-8');
+  }
+  if (writebackJson === undefined) {
+    writebackJson = readFileSync(writebackPath, 'utf-8');
+  }
 
   return runSubmit(
     dbPath,
@@ -370,6 +442,10 @@ function submitWorkerOutput(
     undefined,
     worktreePath,
     baseCommit,
+    {
+      precomputedDiff: precomputed?.actualDiff,
+      db: sharedDb,
+    },
   );
 }
 
@@ -380,15 +456,11 @@ export async function verifyWorkerOutputAsync(
   worktreePath: string,
   trustedSnapshot?: PacketVerificationSnapshot,
   baseCommit?: string,
+  precomputed?: { actualDiff?: ActualDiff; manifest?: ArtifactManifest },
 ): Promise<McfResult<{ verdict: string }>> {
   let snapshot = trustedSnapshot;
   if (!snapshot) {
-    const db = openDb(dbPath);
-    try {
-      snapshot = snapshotPacketVerification(db, packetId);
-    } finally {
-      db.close();
-    }
+    snapshot = withDb(dbPath, (db) => snapshotPacketVerification(db, packetId));
   }
 
   const verificationSteps = snapshot.steps;
@@ -412,7 +484,7 @@ export async function verifyWorkerOutputAsync(
     }
   }
 
-  // Real worktree diff reconciliation — replaces hardcoded no_forbidden_files = true
+  // Real worktree diff reconciliation — reuses precomputed diff & manifest when provided
   const { outputDir } = resolveContainedWorktreePaths(repoRoot, packetId);
   const reconciliation = await reconcileOutputAsync(
     worktreePath,
@@ -420,6 +492,7 @@ export async function verifyWorkerOutputAsync(
     snapshot.allowedFiles,
     snapshot.forbiddenFiles,
     baseCommit,
+    precomputed,
   );
   checks['no_forbidden_files'] = reconciliation.pass;
   if (!reconciliation.pass) {
@@ -450,11 +523,23 @@ export async function verifyWorkerOutputAsync(
 
 // ─── Main Run Logic ─────────────────────────────────────────────
 
-async function executeAutoRun(
+export async function executeAutoRun(
   dbPath: string,
   featureId: string,
+  adapters: AutoRunAdapters = {},
 ): Promise<McfResult<RunResult>> {
   const repoRoot = getRepoRoot(dbPath);
+  const launchWorkerFn = adapters.launchWorkerSession ?? launchWorkerSession;
+  const createWorktreeFn = adapters.createWorktreeAsync ?? createWorktreeAsync;
+  const getDiffAsyncFn = adapters.getActualDiffAsync ?? getActualDiffAsync;
+  const verifyWorkerFn = adapters.verifyWorkerOutputAsync ?? verifyWorkerOutputAsync;
+  const emitHookFn = adapters.emitHookEvent ?? emitHookEvent;
+  const cleanupOnStopFn = adapters.cleanupOnStopAsync ?? cleanupOnStopAsync;
+  const claimFn = adapters.runClaim ?? runClaim;
+  const progressFn = adapters.runProgress ?? runProgress;
+  const renderFn = adapters.runRender ?? runRender;
+  const endAttemptFn = adapters.endAttempt ?? endAttempt;
+  const promoteFn = adapters.runPromote ?? runPromote;
 
   // 1. Compute waves
   const planResult = computeWaves(dbPath, featureId);
@@ -463,6 +548,10 @@ async function executeAutoRun(
 
   // 2. Open ONE shared SQLite connection for the entire run and migrate handoff schema ONCE
   const db = openDb(dbPath);
+  let runId: string | null = null;
+  let stopPoller: { stop: () => void } | null = null;
+  let signalHandler: (() => void) | null = null;
+
   try {
     migrateHandoffSchema(db);
     const handoffStore = new HandoffStore(db);
@@ -476,19 +565,28 @@ async function executeAutoRun(
     }
 
     // 3. Create run record + all worker rows in ONE transaction
-    const runId = generateId('run');
+    runId = generateId('run');
+    const currentRunId = runId;
     const now = nowISO();
 
     const insertRun = db.prepare(`INSERT INTO auto_runs (run_id, feature_id, status, started_at, total_waves, config_json) VALUES (?, ?, 'running', ?, ?, '{}')`);
     const insertWorker = db.prepare(`INSERT INTO auto_run_workers (worker_id, run_id, packet_id, wave, status) VALUES (?, ?, ?, ?, 'pending')`);
     db.transaction(() => {
-      insertRun.run(runId, featureId, now, plan.total_waves);
+      insertRun.run(currentRunId, featureId, now, plan.total_waves);
       for (const wave of plan.waves) {
         for (const pkt of wave.packets) {
-          insertWorker.run(generateId('wkr'), runId, pkt.packet_id, wave.wave);
+          insertWorker.run(generateId('wkr'), currentRunId, pkt.packet_id, wave.wave);
         }
       }
     })();
+
+    // Start cross-process stop-request poller and OS signal handlers
+    stopPoller = startStopRequestPoller(dbPath, currentRunId, adapters.stopPollIntervalMs ?? 250);
+    signalHandler = () => {
+      stopAllSessions(currentRunId);
+    };
+    process.on('SIGINT', signalHandler);
+    process.on('SIGTERM', signalHandler);
 
     // Snapshot trusted verification_profiles commands & scope rules BEFORE launching any worker
     const trustedVerificationSnapshots = new Map<string, PacketVerificationSnapshot>();
@@ -503,8 +601,9 @@ async function executeAutoRun(
     let packetsFailed = 0;
     let pauseReason: string | undefined;
     let completedWaves = 0;
+    const retriedPackets = new Set<string>();
 
-    console.error(`[multi-claude auto] Starting run ${runId} for feature ${featureId}`);
+    console.error(`[multi-claude auto] Starting run ${currentRunId} for feature ${featureId}`);
     console.error(`[multi-claude auto] ${plan.total_waves} waves, ${plan.total_packets} packets`);
 
     interface PreparedPacket {
@@ -521,10 +620,13 @@ async function executeAutoRun(
     }
 
     const updateWorkerStartStmt = db.prepare(
-      `UPDATE auto_run_workers SET status = 'running', started_at = ?, worktree_path = ?, branch_name = ?, output_dir = ? WHERE run_id = ? AND packet_id = ?`,
+      `UPDATE auto_run_workers SET status = 'running', process_pid = ?, started_at = ?, worktree_path = ?, branch_name = ?, output_dir = ? WHERE run_id = ? AND packet_id = ?`,
     );
     const updateWorkerDoneStmt = db.prepare(
       `UPDATE auto_run_workers SET status = ?, completed_at = ?, error = ? WHERE run_id = ? AND packet_id = ?`,
+    );
+    const updateWorkerRetryingStmt = db.prepare(
+      `UPDATE auto_run_workers SET status = 'retrying', attempt_number = attempt_number + 1, error = NULL, completed_at = NULL WHERE run_id = ? AND packet_id = ?`,
     );
     const getWritebackReqStmt = db.prepare(
       `SELECT knowledge_writeback_required FROM packets WHERE packet_id = ?`,
@@ -533,184 +635,198 @@ async function executeAutoRun(
       `SELECT submission_id FROM packet_submissions WHERE packet_id = ? ORDER BY submitted_at DESC LIMIT 1`,
     );
 
-    for (const wave of plan.waves) {
-      console.error(`\n[multi-claude auto] === Wave ${wave.wave}/${plan.total_waves} ===`);
-      console.error(`[multi-claude auto] Launching ${wave.packets.length} worker(s): ${wave.packets.map(p => p.packet_id).join(', ')}`);
+    const markWorkerPhaseAFailed = (packetId: string, errorMsg: string, hasClaim: boolean): void => {
+      if (hasClaim) {
+        try {
+          endAttemptFn(dbPath, packetId, 'failed');
+        } catch { /* best-effort attempt cleanup */ }
+        // Release active claim and move packet out of claimed/in_progress so it is not stuck
+        try {
+          const ts = nowISO();
+          db.prepare(`UPDATE claims SET is_active = 0, released_at = ?, release_reason = 'failed' WHERE packet_id = ? AND is_active = 1`).run(ts, packetId);
+          db.prepare(`UPDATE packets SET status = 'failed', updated_at = ? WHERE packet_id = ? AND status IN ('claimed', 'in_progress')`).run(ts, packetId);
+        } catch { /* best-effort claim cleanup */ }
+      }
+      updateWorkerDoneStmt.run('failed', nowISO(), errorMsg, currentRunId, packetId);
+    };
 
-      // Phase A: Async Prepare — claims, handoff render, worktree creation, output dirs
-      // All worktrees are created BEFORE any launchWorkerSession starts.
-      const prepared: PreparedPacket[] = [];
-
-      for (const pkt of wave.packets) {
-        // Hook: evaluate before launch
-        const hookResult = emitHookEvent(dbPath, 'packet.ready', 'packet', pkt.packet_id, featureId, 'autonomous');
+    const prepareSinglePacket = async (
+      pkt: WavePacket,
+      skipPreLaunchHook: boolean,
+    ): Promise<{ ok: true; item: PreparedPacket } | { ok: false; skipped?: boolean; paused?: boolean }> => {
+      if (!skipPreLaunchHook) {
+        const hookResult = emitHookFn(dbPath, 'packet.ready', 'packet', pkt.packet_id, featureId, 'autonomous');
         if (hookResult.decision?.action === 'stay_single') {
           console.error(`[multi-claude auto] Hook says stay_single for ${pkt.packet_id} — skipping worker launch`);
-          continue;
+          return { ok: false, skipped: true };
         } else if (hookResult.decision?.action === 'escalate') {
           console.error(`[multi-claude auto] Hook says escalate_human for ${pkt.packet_id} — pausing run`);
           pauseReason = `retry_limit_exceeded:${pkt.packet_id}`;
-          break;
+          return { ok: false, paused: true };
         }
+      }
 
-        // Claim
-        const claimResult = runClaim(dbPath, pkt.packet_id, `auto-${pkt.role}`, `auto-run-${runId}`);
-        if (!claimResult.ok) {
-          console.error(`[multi-claude auto] Failed to claim ${pkt.packet_id}: ${claimResult.message}`);
-          packetsFailed++;
-          continue;
+      // Claim
+      const claimResult = claimFn(dbPath, pkt.packet_id, `auto-${pkt.role}`, `auto-run-${currentRunId}`);
+      if (!claimResult.ok) {
+        console.error(`[multi-claude auto] Failed to claim ${pkt.packet_id}: ${claimResult.message}`);
+        markWorkerPhaseAFailed(pkt.packet_id, `Claim failed: ${claimResult.message}`, false);
+        return { ok: false };
+      }
+
+      // Progress
+      const progResult = progressFn(dbPath, pkt.packet_id, `auto-${pkt.role}`);
+      if (!progResult.ok) {
+        console.error(`[multi-claude auto] Failed to progress ${pkt.packet_id}: ${progResult.message}`);
+        markWorkerPhaseAFailed(pkt.packet_id, `Progress failed: ${progResult.message}`, true);
+        return { ok: false };
+      }
+
+      // Render packet — Handoff Spine path using the shared DB connection
+      const model = getModelForRole(pkt.role);
+      let packetMarkdown = '';
+      let spineHandoffId: string | undefined;
+      let spineRenderEventId: number | undefined;
+      let fallbackEvidence: FallbackEvidence | undefined;
+
+      const priorHandoff = resolveLastValidHandoffForPacket(
+        handoffStore, pkt.packet_id, featureId,
+      );
+
+      if (priorHandoff.ok) {
+        spineHandoffId = priorHandoff.packet.handoffId;
+
+        const recoveryRender = renderHandoff(handoffStore, {
+          handoffId: priorHandoff.packet.handoffId as HandoffId,
+          version: priorHandoff.resolvedVersion,
+          role: 'recovery',
+          model: modelToAdapterName(model),
+        });
+
+        if (recoveryRender.ok) {
+          const parts = [recoveryRender.context.system];
+          if (recoveryRender.context.developer) parts.push(recoveryRender.context.developer);
+          packetMarkdown = parts.join('\n\n');
+          spineRenderEventId = recoveryRender.renderEventId;
+
+          handoffStore.insertUse({
+            handoffId: priorHandoff.packet.handoffId,
+            packetVersion: priorHandoff.resolvedVersion,
+            renderEventId: recoveryRender.renderEventId,
+            consumerRunId: currentRunId,
+            consumerRole: `recovery:${pkt.role}`,
+            usedAt: nowISO(),
+          });
+
+          const rollbackNote = priorHandoff.isRollback
+            ? ` (rolled back from v${priorHandoff.packet.packetVersion}, skipped ${priorHandoff.skippedVersions} invalidated)`
+            : '';
+          console.error(`[multi-claude auto] Recovery render OK for ${pkt.packet_id} → handoff ${spineHandoffId} v${priorHandoff.resolvedVersion}${rollbackNote}`);
+        } else {
+          console.error(`[multi-claude auto] Recovery render failed for ${pkt.packet_id}: ${recoveryRender.error}`);
+          fallbackEvidence = createFallbackEvidence(
+            pkt.packet_id, currentRunId, 'spine_render_failed',
+            `Recovery render failed: ${recoveryRender.error}`,
+            'fresh_spine_render',
+            { attemptedHandoffId: spineHandoffId, attemptedVersion: priorHandoff.resolvedVersion },
+          );
+          spineHandoffId = undefined;
         }
+      }
 
-        // Progress
-        const progResult = runProgress(dbPath, pkt.packet_id, `auto-${pkt.role}`);
-        if (!progResult.ok) {
-          console.error(`[multi-claude auto] Failed to progress ${pkt.packet_id}: ${progResult.message}`);
-          packetsFailed++;
-          continue;
-        }
+      if (!spineHandoffId) {
+        const bridgeResult = bridgeExecutionPacket({
+          db,
+          packetId: pkt.packet_id,
+          runId: currentRunId,
+          repoRoot,
+          lane: roleToLane(pkt.role),
+        });
 
-        // Render packet — Handoff Spine path using the shared DB connection
-        const model = getModelForRole(pkt.role);
-        let packetMarkdown = '';
-        let spineHandoffId: string | undefined;
-        let spineRenderEventId: number | undefined;
-        let fallbackEvidence: FallbackEvidence | undefined;
+        if (bridgeResult.ok) {
+          const handoffResult = createHandoff(handoffStore, bridgeResult.input);
+          spineHandoffId = handoffResult.packet.handoffId;
 
-        const priorHandoff = resolveLastValidHandoffForPacket(
-          handoffStore, pkt.packet_id, featureId,
-        );
-
-        if (priorHandoff.ok) {
-          spineHandoffId = priorHandoff.packet.handoffId;
-
-          const recoveryRender = renderHandoff(handoffStore, {
-            handoffId: priorHandoff.packet.handoffId as HandoffId,
-            version: priorHandoff.resolvedVersion,
-            role: 'recovery',
+          const spineRender = renderHandoff(handoffStore, {
+            handoffId: handoffResult.packet.handoffId as HandoffId,
+            role: roleToLane(pkt.role),
             model: modelToAdapterName(model),
           });
 
-          if (recoveryRender.ok) {
-            const parts = [recoveryRender.context.system];
-            if (recoveryRender.context.developer) parts.push(recoveryRender.context.developer);
+          if (spineRender.ok) {
+            const parts = [spineRender.context.system];
+            if (spineRender.context.developer) parts.push(spineRender.context.developer);
             packetMarkdown = parts.join('\n\n');
-            spineRenderEventId = recoveryRender.renderEventId;
+            spineRenderEventId = spineRender.renderEventId;
 
             handoffStore.insertUse({
-              handoffId: priorHandoff.packet.handoffId,
-              packetVersion: priorHandoff.resolvedVersion,
-              renderEventId: recoveryRender.renderEventId,
-              consumerRunId: runId,
-              consumerRole: `recovery:${pkt.role}`,
+              handoffId: handoffResult.packet.handoffId,
+              packetVersion: handoffResult.packet.packetVersion,
+              renderEventId: spineRender.renderEventId,
+              consumerRunId: currentRunId,
+              consumerRole: pkt.role,
               usedAt: nowISO(),
             });
 
-            const rollbackNote = priorHandoff.isRollback
-              ? ` (rolled back from v${priorHandoff.packet.packetVersion}, skipped ${priorHandoff.skippedVersions} invalidated)`
-              : '';
-            console.error(`[multi-claude auto] Recovery render OK for ${pkt.packet_id} → handoff ${spineHandoffId} v${priorHandoff.resolvedVersion}${rollbackNote}`);
+            console.error(`[multi-claude auto] Spine render OK for ${pkt.packet_id} → handoff ${spineHandoffId}`);
           } else {
-            console.error(`[multi-claude auto] Recovery render failed for ${pkt.packet_id}: ${recoveryRender.error}`);
-            fallbackEvidence = createFallbackEvidence(
-              pkt.packet_id, runId, 'spine_render_failed',
-              `Recovery render failed: ${recoveryRender.error}`,
-              'fresh_spine_render',
-              { attemptedHandoffId: spineHandoffId, attemptedVersion: priorHandoff.resolvedVersion },
+            fallbackEvidence = fallbackEvidence ?? createFallbackEvidence(
+              pkt.packet_id, currentRunId, 'spine_render_failed',
+              `Spine render failed: ${spineRender.error}`, 'legacy_render',
             );
             spineHandoffId = undefined;
           }
-        }
-
-        if (!spineHandoffId) {
-          const bridgeResult = bridgeExecutionPacket({
-            db,
-            packetId: pkt.packet_id,
-            runId,
-            repoRoot,
-            lane: roleToLane(pkt.role),
-          });
-
-          if (bridgeResult.ok) {
-            const handoffResult = createHandoff(handoffStore, bridgeResult.input);
-            spineHandoffId = handoffResult.packet.handoffId;
-
-            const spineRender = renderHandoff(handoffStore, {
-              handoffId: handoffResult.packet.handoffId as HandoffId,
-              role: roleToLane(pkt.role),
-              model: modelToAdapterName(model),
-            });
-
-            if (spineRender.ok) {
-              const parts = [spineRender.context.system];
-              if (spineRender.context.developer) parts.push(spineRender.context.developer);
-              packetMarkdown = parts.join('\n\n');
-              spineRenderEventId = spineRender.renderEventId;
-
-              handoffStore.insertUse({
-                handoffId: handoffResult.packet.handoffId,
-                packetVersion: handoffResult.packet.packetVersion,
-                renderEventId: spineRender.renderEventId,
-                consumerRunId: runId,
-                consumerRole: pkt.role,
-                usedAt: nowISO(),
-              });
-
-              console.error(`[multi-claude auto] Spine render OK for ${pkt.packet_id} → handoff ${spineHandoffId}`);
-            } else {
-              fallbackEvidence = fallbackEvidence ?? createFallbackEvidence(
-                pkt.packet_id, runId, 'spine_render_failed',
-                `Spine render failed: ${spineRender.error}`, 'legacy_render',
-              );
-              spineHandoffId = undefined;
-            }
-          } else {
-            fallbackEvidence = fallbackEvidence ?? createFallbackEvidence(
-              pkt.packet_id, runId, 'bridge_failed',
-              `Bridge failed: ${bridgeResult.error}`, 'legacy_render',
-            );
-          }
-
-          if (!spineHandoffId) {
-            console.error(`[multi-claude auto] FALLBACK for ${pkt.packet_id}: ${fallbackEvidence?.reason} — ${fallbackEvidence?.detail}`);
-            const legacyResult = runRender(dbPath, pkt.packet_id);
-            if (!legacyResult.ok) {
-              console.error(`[multi-claude auto] Legacy render also failed: ${legacyResult.message}`);
-              packetsFailed++;
-              continue;
-            }
-            packetMarkdown = legacyResult.result.markdown;
-          }
-        }
-
-        // Async worktree creation (serialized git ref updates, non-blocking)
-        let wt: { worktreePath: string; branchName: string; baseCommit?: string };
-        try {
-          wt = await createWorktreeAsync(repoRoot, pkt.packet_id);
-        } catch (err) {
-          console.error(`[multi-claude auto] Failed to create worktree for ${pkt.packet_id}: ${err}`);
-          packetsFailed++;
-          continue;
-        }
-
-        // Set up contained output directory
-        const { outputDir } = resolveContainedWorktreePaths(repoRoot, pkt.packet_id);
-        mkdirSync(outputDir, { recursive: true });
-
-        if (fallbackEvidence) {
-          writeFileSync(
-            join(outputDir, 'fallback-evidence.json'),
-            JSON.stringify(fallbackEvidence, null, 2),
-            'utf-8',
+        } else {
+          fallbackEvidence = fallbackEvidence ?? createFallbackEvidence(
+            pkt.packet_id, currentRunId, 'bridge_failed',
+            `Bridge failed: ${bridgeResult.error}`, 'legacy_render',
           );
         }
 
-        // Update worker record on shared DB
-        updateWorkerStartStmt.run(nowISO(), wt.worktreePath, wt.branchName, outputDir, runId, pkt.packet_id);
+        if (!spineHandoffId) {
+          console.error(`[multi-claude auto] FALLBACK for ${pkt.packet_id}: ${fallbackEvidence?.reason} — ${fallbackEvidence?.detail}`);
+          const legacyResult = renderFn(dbPath, pkt.packet_id);
+          if (!legacyResult.ok) {
+            console.error(`[multi-claude auto] Legacy render also failed: ${legacyResult.message}`);
+            markWorkerPhaseAFailed(pkt.packet_id, `Render failed: ${legacyResult.message}`, true);
+            return { ok: false };
+          }
+          packetMarkdown = legacyResult.result.markdown;
+        }
+      }
 
-        const verificationSnapshot = trustedVerificationSnapshots.get(pkt.packet_id)
-          ?? snapshotPacketVerification(db, pkt.packet_id);
+      // Async worktree creation (serialized git ref updates, non-blocking)
+      let wt: { worktreePath: string; branchName: string; baseCommit?: string };
+      try {
+        wt = await createWorktreeFn(repoRoot, pkt.packet_id);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`[multi-claude auto] Failed to create worktree for ${pkt.packet_id}: ${msg}`);
+        markWorkerPhaseAFailed(pkt.packet_id, `Worktree failed: ${msg}`, true);
+        return { ok: false };
+      }
 
-        prepared.push({
+      // Set up contained output directory
+      const { outputDir } = resolveContainedWorktreePaths(repoRoot, pkt.packet_id);
+      mkdirSync(outputDir, { recursive: true });
+
+      if (fallbackEvidence) {
+        writeFileSync(
+          join(outputDir, 'fallback-evidence.json'),
+          JSON.stringify(fallbackEvidence, null, 2),
+          'utf-8',
+        );
+      }
+
+      // Update worker record on shared DB (with live process_pid)
+      updateWorkerStartStmt.run(process.pid, nowISO(), wt.worktreePath, wt.branchName, outputDir, currentRunId, pkt.packet_id);
+
+      const verificationSnapshot = trustedVerificationSnapshots.get(pkt.packet_id)
+        ?? snapshotPacketVerification(db, pkt.packet_id);
+
+      return {
+        ok: true,
+        item: {
           pkt,
           model,
           packetMarkdown,
@@ -721,39 +837,191 @@ async function executeAutoRun(
           spineHandoffId,
           spineRenderEventId,
           verificationSnapshot,
-        });
+        },
+      };
+    };
+
+    const precomputePacketOutputAsync = async (
+      item: PreparedPacket,
+      sessionResult: WorkerSessionResult,
+    ): Promise<PrecomputedPacketOutput> => {
+      const out: PrecomputedPacketOutput = {};
+      const artifactsPath = join(sessionResult.outputDir, 'artifacts.json');
+      const writebackPath = join(sessionResult.outputDir, 'writeback.json');
+
+      const [artRes, wbRes, diffRes] = await Promise.all([
+        readFile(artifactsPath, 'utf-8').then(
+          (text) => ({ ok: true as const, text }),
+          () => ({ ok: false as const }),
+        ),
+        readFile(writebackPath, 'utf-8').then(
+          (text) => ({ ok: true as const, text }),
+          () => ({ ok: false as const }),
+        ),
+        getDiffAsyncFn(sessionResult.worktreePath, item.baseCommit).then(
+          (diff) => ({ ok: true as const, diff }),
+          (err) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }),
+        ),
+      ]);
+
+      if (!artRes.ok) {
+        out.missingArtifacts = true;
+      } else {
+        out.artifactsJson = artRes.text;
+        const validated = validateArtifactManifest(artRes.text);
+        if ('manifest' in validated) {
+          out.manifest = validated.manifest;
+        }
+      }
+
+      if (!wbRes.ok) {
+        out.missingWriteback = true;
+      } else {
+        out.writebackJson = wbRes.text;
+      }
+
+      if (diffRes.ok) {
+        out.actualDiff = diffRes.diff;
+      } else {
+        out.diffError = diffRes.error;
+      }
+
+      return out;
+    };
+
+    const launchPreparedItem = (item: PreparedPacket): WorkerSessionHandle => {
+      console.error(`[multi-claude auto] Launching SDK worker for ${item.pkt.packet_id} (${item.model}) via runtime adapter`);
+      const handle = launchWorkerFn({
+        packetId: item.pkt.packet_id,
+        role: item.pkt.role,
+        model: item.model,
+        worktreePath: item.worktreePath,
+        outputDir: item.outputDir,
+        packetMarkdown: item.packetMarkdown,
+        allowedTools: [], // runtime adapter uses fail-closed getToolProfile internally
+        allowedVerificationCommands: item.verificationSnapshot.steps.map(s => s.command),
+        maxTurns: 50,
+        maxBudgetUsd: 5.0,
+        timeoutMs: WORKER_TIMEOUT_MS,
+        handoffId: item.spineHandoffId,
+        renderEventId: item.spineRenderEventId,
+      });
+      registerSession(currentRunId, handle);
+      return handle;
+    };
+
+    const runRetryOnce = async (pkt: WavePacket): Promise<boolean> => {
+      retriedPackets.add(pkt.packet_id);
+      updateWorkerRetryingStmt.run(currentRunId, pkt.packet_id);
+      // Reset packet to ready so it can be claimed again
+      db.prepare(`UPDATE packets SET status = 'ready', updated_at = ? WHERE packet_id = ?`).run(nowISO(), pkt.packet_id);
+
+      const prep = await prepareSinglePacket(pkt, true);
+      if (!prep.ok) return false;
+
+      const handle = launchPreparedItem(prep.item);
+      let sessionResult: WorkerSessionResult | null = null;
+      let retryError: string | undefined;
+      try {
+        sessionResult = await handle.promise;
+      } catch (err) {
+        retryError = String(err);
+      } finally {
+        unregisterSession(currentRunId, pkt.packet_id);
+      }
+
+      const outcome = sessionResult ? stopReasonToOutcome(sessionResult.stopReason) : 'error';
+      const error = sessionResult?.error ?? retryError;
+
+      updateWorkerDoneStmt.run(
+        outcome === 'complete' ? 'completed' : outcome === 'timeout' ? 'timed_out' : 'failed',
+        nowISO(),
+        error ?? null,
+        currentRunId,
+        pkt.packet_id,
+      );
+
+      let passed = false;
+      if (outcome === 'complete' && sessionResult) {
+        const precomputed = await precomputePacketOutputAsync(prep.item, sessionResult);
+        const submitResult = submitWorkerOutput(
+          dbPath,
+          pkt.packet_id,
+          sessionResult.outputDir,
+          `auto-${pkt.role}`,
+          sessionResult.worktreePath,
+          prep.item.baseCommit,
+          precomputed,
+          db,
+        );
+        if (submitResult.ok) {
+          const verifyResult = await verifyWorkerFn(
+            dbPath,
+            pkt.packet_id,
+            repoRoot,
+            sessionResult.worktreePath,
+            prep.item.verificationSnapshot,
+            prep.item.baseCommit,
+            { actualDiff: precomputed.actualDiff, manifest: precomputed.manifest },
+          );
+          if (verifyResult.ok && verifyResult.result.verdict === 'pass') {
+            emitHookFn(dbPath, 'packet.verified', 'packet', pkt.packet_id, featureId, 'autonomous');
+            const pktRow = getWritebackReqStmt.get(pkt.packet_id) as { knowledge_writeback_required: number } | undefined;
+            if (pktRow?.knowledge_writeback_required) {
+              const submission = getLatestSubmissionStmt.get(pkt.packet_id) as { submission_id: string } | undefined;
+              if (submission) {
+                promoteFn(dbPath, pkt.packet_id, submission.submission_id, 'auto-knowledge', `Auto-promoted for ${pkt.packet_id}`);
+              }
+            }
+            passed = true;
+          } else {
+            emitHookFn(dbPath, 'packet.failed', 'packet', pkt.packet_id, featureId, 'autonomous');
+          }
+        } else {
+          endAttemptFn(dbPath, pkt.packet_id, 'failed');
+          emitHookFn(dbPath, 'packet.failed', 'packet', pkt.packet_id, featureId, 'autonomous');
+        }
+      } else {
+        endAttemptFn(dbPath, pkt.packet_id, stopReasonToAttemptEndReason(sessionResult?.stopReason ?? 'crashed'));
+        emitHookFn(dbPath, 'packet.failed', 'packet', pkt.packet_id, featureId, 'autonomous');
+      }
+
+      const reason: StopReason = passed ? 'completed' : (sessionResult?.stopReason ?? 'failed');
+      await cleanupOnStopFn(repoRoot, pkt.packet_id, reason, dbPath, undefined);
+      return passed;
+    };
+
+    for (const wave of plan.waves) {
+      console.error(`\n[multi-claude auto] === Wave ${wave.wave}/${plan.total_waves} ===`);
+      console.error(`[multi-claude auto] Launching ${wave.packets.length} worker(s): ${wave.packets.map(p => p.packet_id).join(', ')}`);
+
+      // Phase A: Async Prepare — claims, handoff render, worktree creation, output dirs
+      const prepared: PreparedPacket[] = [];
+
+      for (const pkt of wave.packets) {
+        const prep = await prepareSinglePacket(pkt, false);
+        if (prep.ok) {
+          prepared.push(prep.item);
+        } else if (prep.paused) {
+          break;
+        } else if (!prep.skipped) {
+          packetsFailed++;
+        }
       }
 
       // Phase B: Launch all prepared SDK workers AFTER all worktrees exist
-      const handles: Array<{ handle: ReturnType<typeof launchWorkerSession>; item: PreparedPacket }> = [];
+      const handles: Array<{ handle: WorkerSessionHandle; item: PreparedPacket }> = [];
       for (const item of prepared) {
-        console.error(`[multi-claude auto] Launching SDK worker for ${item.pkt.packet_id} (${item.model}) via runtime adapter`);
-
-        const handle = launchWorkerSession({
-          packetId: item.pkt.packet_id,
-          role: item.pkt.role,
-          model: item.model,
-          worktreePath: item.worktreePath,
-          outputDir: item.outputDir,
-          packetMarkdown: item.packetMarkdown,
-          allowedTools: [], // runtime adapter uses fail-closed getToolProfile internally
-          allowedVerificationCommands: item.verificationSnapshot.steps.map(s => s.command),
-          maxTurns: 50,
-          maxBudgetUsd: 5.0,
-          timeoutMs: WORKER_TIMEOUT_MS,
-          handoffId: item.spineHandoffId,
-          renderEventId: item.spineRenderEventId,
-        });
-
-        registerSession(runId, handle);
+        const handle = launchPreparedItem(item);
         handles.push({ handle, item });
       }
 
       // Wait for all workers in this wave to complete (parallel execution)
       const results = await Promise.allSettled(handles.map(h => h.handle.promise));
 
-      // Phase C: Process completions & submit, then verify concurrently with bounded concurrency
-      const pendingVerifications: Array<{
+      // Phase C: Single-pass async diff precomputation, submission, and bounded verification
+      const completedEntries: Array<{
+        index: number;
         item: PreparedPacket;
         sessionResult: WorkerSessionResult;
       }> = [];
@@ -764,86 +1032,124 @@ async function executeAutoRun(
         const { pkt } = item;
         const packetId = pkt.packet_id;
 
-        unregisterSession(runId, packetId);
+        unregisterSession(currentRunId, packetId);
 
         const sessionResult: WorkerSessionResult | null = settled.status === 'fulfilled' ? settled.value : null;
-        const endReason = sessionResult?.stopReason ?? 'crashed';
-        endAttempt(dbPath, packetId, endReason);
         const outcome = sessionResult ? stopReasonToOutcome(sessionResult.stopReason) : 'error';
         const error = sessionResult?.error ?? (settled.status === 'rejected' ? String((settled as PromiseRejectedResult).reason) : undefined);
 
         console.error(`[multi-claude auto] Worker ${packetId}: ${outcome} (stopReason: ${sessionResult?.stopReason ?? 'unknown'})`);
 
-        emitHookEvent(dbPath, outcome === 'complete' ? 'packet.verified' : 'packet.failed', 'packet', packetId, featureId, 'autonomous');
-
         updateWorkerDoneStmt.run(
           outcome === 'complete' ? 'completed' : outcome === 'timeout' ? 'timed_out' : 'failed',
           nowISO(),
           error ?? null,
-          runId,
+          currentRunId,
           packetId,
         );
 
         if (outcome === 'complete' && sessionResult) {
-          const submitResult = submitWorkerOutput(
-            dbPath,
-            packetId,
-            sessionResult.outputDir,
-            `auto-${pkt.role}`,
-            sessionResult.worktreePath,
-            item.baseCommit,
-          );
-          if (submitResult.ok) {
-            console.error(`[multi-claude auto] Submitted ${packetId}`);
-            pendingVerifications.push({ item, sessionResult });
-          } else {
-            console.error(`[multi-claude auto] Submit failed for ${packetId}: ${submitResult.message}`);
-            packetsFailed++;
-          }
+          completedEntries.push({ index: i, item, sessionResult });
         } else {
+          endAttemptFn(dbPath, packetId, stopReasonToAttemptEndReason(sessionResult?.stopReason ?? 'crashed'));
           console.error(`[multi-claude auto] Worker ${outcome} for ${packetId}: ${error ?? 'unknown'}`);
+          emitHookFn(dbPath, 'packet.failed', 'packet', packetId, featureId, 'autonomous');
           packetsFailed++;
         }
       }
 
-      // Run async verification with bounded concurrency (default 4) using pre-launch trusted snapshots
+      // Precompute async diffs & output files ONCE per completed packet with bounded concurrency
+      const precomputedOutputs = await runWithConcurrency(
+        completedEntries,
+        DEFAULT_VERIFY_CONCURRENCY,
+        async (entry) => ({
+          entry,
+          precomputed: await precomputePacketOutputAsync(entry.item, entry.sessionResult),
+        }),
+      );
+
+      const pendingVerifications: Array<{
+        item: PreparedPacket;
+        sessionResult: WorkerSessionResult;
+        precomputed: PrecomputedPacketOutput;
+      }> = [];
+
+      for (const { entry, precomputed } of precomputedOutputs) {
+        const { item, sessionResult } = entry;
+        const packetId = item.pkt.packet_id;
+        const submitResult = submitWorkerOutput(
+          dbPath,
+          packetId,
+          sessionResult.outputDir,
+          `auto-${item.pkt.role}`,
+          sessionResult.worktreePath,
+          item.baseCommit,
+          precomputed,
+          db,
+        );
+        if (submitResult.ok) {
+          console.error(`[multi-claude auto] Submitted ${packetId}`);
+          pendingVerifications.push({ item, sessionResult, precomputed });
+        } else {
+          endAttemptFn(dbPath, packetId, 'failed');
+          console.error(`[multi-claude auto] Submit failed for ${packetId}: ${submitResult.message}`);
+          emitHookFn(dbPath, 'packet.failed', 'packet', packetId, featureId, 'autonomous');
+          packetsFailed++;
+        }
+      }
+
+      // Run async verification with bounded concurrency (default 4) reusing precomputed diffs & manifests
       const verificationOutcomes = await runWithConcurrency(
         pendingVerifications,
         DEFAULT_VERIFY_CONCURRENCY,
-        async ({ item, sessionResult }) => {
-          const verifyResult = await verifyWorkerOutputAsync(
+        async ({ item, sessionResult, precomputed }) => {
+          const verifyResult = await verifyWorkerFn(
             dbPath,
             item.pkt.packet_id,
             repoRoot,
             sessionResult.worktreePath,
             item.verificationSnapshot,
             item.baseCommit,
+            { actualDiff: precomputed.actualDiff, manifest: precomputed.manifest },
           );
           return { item, verifyResult };
         },
       );
 
+      const verifiedPacketIds = new Set<string>();
+      const retriedAndHandled = new Set<string>();
+
       for (const { item, verifyResult } of verificationOutcomes) {
         const packetId = item.pkt.packet_id;
         if (verifyResult.ok && verifyResult.result.verdict === 'pass') {
           console.error(`[multi-claude auto] Verified ${packetId}: pass`);
+          verifiedPacketIds.add(packetId);
+          emitHookFn(dbPath, 'packet.verified', 'packet', packetId, featureId, 'autonomous');
 
           const pktRow = getWritebackReqStmt.get(packetId) as { knowledge_writeback_required: number } | undefined;
           if (pktRow?.knowledge_writeback_required) {
             const submission = getLatestSubmissionStmt.get(packetId) as { submission_id: string } | undefined;
             if (submission) {
-              runPromote(dbPath, packetId, submission.submission_id, 'auto-knowledge', `Auto-promoted for ${packetId}`);
+              promoteFn(dbPath, packetId, submission.submission_id, 'auto-knowledge', `Auto-promoted for ${packetId}`);
               console.error(`[multi-claude auto] Promoted knowledge for ${packetId}`);
             }
           }
           packetsMerged++;
         } else {
           console.error(`[multi-claude auto] Verify failed for ${packetId}`);
-          const retryHook = emitHookEvent(dbPath, 'packet.failed', 'packet', packetId, featureId, 'autonomous');
-          if (retryHook.decision?.action === 'retry_once') {
+          const retryHook = emitHookFn(dbPath, 'packet.failed', 'packet', packetId, featureId, 'autonomous');
+          if (retryHook.decision?.action === 'retry_once' && !retriedPackets.has(packetId)) {
             console.error(`[multi-claude auto] Retrying ${packetId} (hook: retry_once)`);
+            retriedAndHandled.add(packetId);
+            const retryPassed = await runRetryOnce(item.pkt);
+            if (retryPassed) {
+              packetsMerged++;
+            } else {
+              packetsFailed++;
+            }
+          } else {
+            packetsFailed++;
           }
-          packetsFailed++;
         }
       }
 
@@ -851,14 +1157,17 @@ async function executeAutoRun(
       await Promise.all(
         results.map((settled, i) => {
           const pktId = handles[i]!.item.pkt.packet_id;
+          if (retriedAndHandled.has(pktId)) return Promise.resolve();
           const sessionResult: WorkerSessionResult | null = settled.status === 'fulfilled' ? settled.value : null;
-          const reason: StopReason = sessionResult?.stopReason ?? 'failed';
-          return cleanupOnStopAsync(repoRoot, pktId, reason, dbPath, undefined);
+          const reason: StopReason = verifiedPacketIds.has(pktId)
+            ? 'completed'
+            : (sessionResult?.stopReason && sessionResult.stopReason !== 'completed' ? sessionResult.stopReason : 'failed');
+          return cleanupOnStopFn(repoRoot, pktId, reason, dbPath, undefined);
         }),
       );
 
       // Update wave progress on shared DB
-      db.prepare('UPDATE auto_runs SET current_wave = ? WHERE run_id = ?').run(wave.wave, runId);
+      db.prepare('UPDATE auto_runs SET current_wave = ? WHERE run_id = ?').run(wave.wave, currentRunId);
 
       if (pauseReason) break;
       if (packetsFailed > 0) {
@@ -876,7 +1185,7 @@ async function executeAutoRun(
       console.error(`[multi-claude auto] Pausing for merge approval (human gate)`);
 
       db.prepare('UPDATE auto_runs SET status = ?, pause_reason = ?, pause_gate_type = ? WHERE run_id = ?')
-        .run('paused', 'Merge approval required', 'merge_approval', runId);
+        .run('paused', 'Merge approval required', 'merge_approval', currentRunId);
 
       pauseReason = 'merge_approval_required';
     }
@@ -884,14 +1193,14 @@ async function executeAutoRun(
     // 6. Final status on shared DB
     const finalStatus = packetsFailed > 0 ? 'failed' : (pauseReason ? 'paused' : 'complete');
     db.prepare('UPDATE auto_runs SET status = ?, completed_at = ?, last_error = ? WHERE run_id = ?')
-      .run(finalStatus, finalStatus !== 'paused' ? nowISO() : null, packetsFailed > 0 ? `${packetsFailed} packets failed` : null, runId);
+      .run(finalStatus, finalStatus !== 'paused' ? nowISO() : null, packetsFailed > 0 ? `${packetsFailed} packets failed` : null, currentRunId);
 
-    console.error(`\n[multi-claude auto] Run ${runId} finished: ${finalStatus}`);
+    console.error(`\n[multi-claude auto] Run ${currentRunId} finished: ${finalStatus}`);
 
     return {
       ok: true, command: 'multi-claude auto run',
       result: {
-        run_id: runId, feature_id: featureId, status: finalStatus,
+        run_id: currentRunId, feature_id: featureId, status: finalStatus,
         waves_completed: completedWaves, total_waves: plan.total_waves,
         packets_merged: packetsMerged, packets_failed: packetsFailed,
         pause_reason: pauseReason,
@@ -899,28 +1208,65 @@ async function executeAutoRun(
       transitions: [],
     };
   } catch (err) {
-    return mcfError('multi-claude auto run', ERR.DB_ERROR, `Auto run failed: ${err}`, {});
+    const errMsg = err instanceof Error ? err.message : String(err);
+    if (runId) {
+      try {
+        db.prepare('UPDATE auto_runs SET status = ?, completed_at = ?, last_error = ? WHERE run_id = ?')
+          .run('failed', nowISO(), errMsg, runId);
+      } catch { /* best-effort lock release */ }
+    }
+    return mcfError('multi-claude auto run', ERR.DB_ERROR, `Auto run failed: ${errMsg}`, runId ? { run_id: runId } : {});
   } finally {
+    if (stopPoller) stopPoller.stop();
+    if (signalHandler) {
+      process.off('SIGINT', signalHandler);
+      process.off('SIGTERM', signalHandler);
+    }
     db.close();
   }
 }
 
+function updateAutoRunStatus(
+  dbPath: string,
+  runId: string,
+  status: 'failed' | 'complete',
+  lastError: string | null,
+): void {
+  withDb(dbPath, (db) => {
+    if (status === 'complete') {
+      db.prepare('UPDATE auto_runs SET status = ?, completed_at = ?, pause_reason = NULL, pause_gate_type = NULL WHERE run_id = ?')
+        .run(status, nowISO(), runId);
+    } else {
+      db.prepare('UPDATE auto_runs SET status = ?, last_error = ?, completed_at = ? WHERE run_id = ?')
+        .run(status, lastError, nowISO(), runId);
+    }
+  });
+}
+
 // ─── Resume (after human approval) ─────────────────────────────
 
-async function resumeAutoRun(
+export async function resumeAutoRun(
   dbPath: string,
   runId: string,
 ): Promise<McfResult<RunResult>> {
-  const db = openDb(dbPath);
   try {
-    const run = db.prepare('SELECT * FROM auto_runs WHERE run_id = ?').get(runId) as Record<string, unknown> | undefined;
-    if (!run) return mcfError('multi-claude auto resume', ERR.RUN_NOT_FOUND, `Run '${runId}' not found`, {});
-    if (run.status !== 'paused') return mcfError('multi-claude auto resume', ERR.RUN_NOT_ACTIVE, `Run is '${run.status}', not paused`, {});
+    const precheck = withDb(dbPath, (db) => {
+      const run = db.prepare('SELECT * FROM auto_runs WHERE run_id = ?').get(runId) as Record<string, unknown> | undefined;
+      if (!run) {
+        return { error: mcfError('multi-claude auto resume', ERR.RUN_NOT_FOUND, `Run '${runId}' not found`, {}) };
+      }
+      if (run.status !== 'paused') {
+        return { error: mcfError('multi-claude auto resume', ERR.RUN_NOT_ACTIVE, `Run is '${run.status}', not paused`, {}) };
+      }
 
-    const featureId = run.feature_id as string;
+      const featureId = run.feature_id as string;
+      const pauseGateType = run.pause_gate_type as string | null;
+      const totalWaves = run.total_waves as number;
 
-    if (run.pause_gate_type === 'merge_approval') {
-      // Check merge approval exists
+      if (pauseGateType !== 'merge_approval') {
+        return { error: mcfError('multi-claude auto resume', ERR.INVALID_STATE, `Unknown pause gate: ${pauseGateType}`, {}) };
+      }
+
       const approval = db.prepare(`
         SELECT approval_id FROM approvals
         WHERE scope_type = 'feature' AND scope_id = ? AND approval_type = 'merge_approval' AND decision = 'approved'
@@ -928,67 +1274,113 @@ async function resumeAutoRun(
       `).get(featureId) as { approval_id: string } | undefined;
 
       if (!approval) {
-        db.close();
-        return mcfError('multi-claude auto resume', ERR.NO_MERGE_APPROVAL, 'Merge not approved. Run: multi-claude approve --scope-type feature --scope-id <feature> --type merge_approval --actor <name>', {});
+        return {
+          error: mcfError(
+            'multi-claude auto resume',
+            ERR.NO_MERGE_APPROVAL,
+            'Merge not approved. Run: multi-claude approve --scope-type feature --scope-id <feature> --type merge_approval --actor <name>',
+            {},
+          ),
+        };
       }
 
-      // Run the real integration path: prepare → execute → complete
-      db.close();
+      return { featureId, totalWaves };
+    });
 
-      console.error(`[multi-claude auto] Merge approved. Running integration...`);
+    if ('error' in precheck && precheck.error) {
+      return precheck.error;
+    }
 
-      const prepResult = runIntegrate(dbPath, featureId, 'auto-integrator', 'prepare', `auto-run-${runId}`);
-      if (!prepResult.ok) {
-        console.error(`[multi-claude auto] Integration prepare failed: ${prepResult.message}`);
-        const failDb = openDb(dbPath);
-        failDb.prepare('UPDATE auto_runs SET status = ?, last_error = ?, completed_at = ? WHERE run_id = ?')
-          .run('failed', prepResult.message, nowISO(), runId);
-        failDb.close();
-        return { ok: true, command: 'multi-claude auto resume', result: { run_id: runId, feature_id: featureId, status: 'failed', waves_completed: run.total_waves as number, total_waves: run.total_waves as number, packets_merged: 0, packets_failed: 0, pause_reason: `Integration prepare failed: ${prepResult.message}` }, transitions: [] };
-      }
-      console.error(`[multi-claude auto] Integration prepared`);
+    const { featureId, totalWaves } = precheck as { featureId: string; totalWaves: number };
 
-      const execResult = runIntegrate(dbPath, featureId, 'auto-integrator', 'execute');
-      if (!execResult.ok) {
-        console.error(`[multi-claude auto] Integration execute failed: ${execResult.message}`);
-        runIntegrate(dbPath, featureId, 'auto-integrator', 'fail');
-        const failDb = openDb(dbPath);
-        failDb.prepare('UPDATE auto_runs SET status = ?, last_error = ?, completed_at = ? WHERE run_id = ?')
-          .run('failed', execResult.message, nowISO(), runId);
-        failDb.close();
-        return { ok: true, command: 'multi-claude auto resume', result: { run_id: runId, feature_id: featureId, status: 'failed', waves_completed: run.total_waves as number, total_waves: run.total_waves as number, packets_merged: 0, packets_failed: 0, pause_reason: `Integration execute failed: ${execResult.message}` }, transitions: [] };
-      }
-      console.error(`[multi-claude auto] Integration executing`);
+    console.error(`[multi-claude auto] Merge approved. Running integration...`);
 
-      const completeResult = runIntegrate(dbPath, featureId, 'auto-integrator', 'complete');
-      if (!completeResult.ok) {
-        console.error(`[multi-claude auto] Integration complete failed: ${completeResult.message}`);
-        runIntegrate(dbPath, featureId, 'auto-integrator', 'fail');
-        const failDb = openDb(dbPath);
-        failDb.prepare('UPDATE auto_runs SET status = ?, last_error = ?, completed_at = ? WHERE run_id = ?')
-          .run('failed', completeResult.message, nowISO(), runId);
-        failDb.close();
-        return { ok: true, command: 'multi-claude auto resume', result: { run_id: runId, feature_id: featureId, status: 'failed', waves_completed: run.total_waves as number, total_waves: run.total_waves as number, packets_merged: 0, packets_failed: 0, pause_reason: `Integration complete failed: ${completeResult.message}` }, transitions: [] };
-      }
-
-      const cr = completeResult.result as { packets_merged: number; feature_status: string };
-      console.error(`[multi-claude auto] Integration complete: ${cr.packets_merged} packets merged, feature ${cr.feature_status}`);
-
-      // Mark auto run complete
-      const doneDb = openDb(dbPath);
-      doneDb.prepare('UPDATE auto_runs SET status = ?, completed_at = ?, pause_reason = NULL, pause_gate_type = NULL WHERE run_id = ?')
-        .run('complete', nowISO(), runId);
-      doneDb.close();
-
+    const prepResult = runIntegrate(dbPath, featureId, 'auto-integrator', 'prepare', `auto-run-${runId}`);
+    if (!prepResult.ok) {
+      console.error(`[multi-claude auto] Integration prepare failed: ${prepResult.message}`);
+      updateAutoRunStatus(dbPath, runId, 'failed', prepResult.message);
       return {
-        ok: true, command: 'multi-claude auto resume',
-        result: { run_id: runId, feature_id: featureId, status: 'complete', waves_completed: run.total_waves as number, total_waves: run.total_waves as number, packets_merged: cr.packets_merged, packets_failed: 0 },
+        ok: true,
+        command: 'multi-claude auto resume',
+        result: {
+          run_id: runId,
+          feature_id: featureId,
+          status: 'failed',
+          waves_completed: totalWaves,
+          total_waves: totalWaves,
+          packets_merged: 0,
+          packets_failed: 0,
+          pause_reason: `Integration prepare failed: ${prepResult.message}`,
+        },
+        transitions: [],
+      };
+    }
+    console.error(`[multi-claude auto] Integration prepared`);
+
+    const execResult = runIntegrate(dbPath, featureId, 'auto-integrator', 'execute');
+    if (!execResult.ok) {
+      console.error(`[multi-claude auto] Integration execute failed: ${execResult.message}`);
+      runIntegrate(dbPath, featureId, 'auto-integrator', 'fail');
+      updateAutoRunStatus(dbPath, runId, 'failed', execResult.message);
+      return {
+        ok: true,
+        command: 'multi-claude auto resume',
+        result: {
+          run_id: runId,
+          feature_id: featureId,
+          status: 'failed',
+          waves_completed: totalWaves,
+          total_waves: totalWaves,
+          packets_merged: 0,
+          packets_failed: 0,
+          pause_reason: `Integration execute failed: ${execResult.message}`,
+        },
+        transitions: [],
+      };
+    }
+    console.error(`[multi-claude auto] Integration executing`);
+
+    const completeResult = runIntegrate(dbPath, featureId, 'auto-integrator', 'complete');
+    if (!completeResult.ok) {
+      console.error(`[multi-claude auto] Integration complete failed: ${completeResult.message}`);
+      runIntegrate(dbPath, featureId, 'auto-integrator', 'fail');
+      updateAutoRunStatus(dbPath, runId, 'failed', completeResult.message);
+      return {
+        ok: true,
+        command: 'multi-claude auto resume',
+        result: {
+          run_id: runId,
+          feature_id: featureId,
+          status: 'failed',
+          waves_completed: totalWaves,
+          total_waves: totalWaves,
+          packets_merged: 0,
+          packets_failed: 0,
+          pause_reason: `Integration complete failed: ${completeResult.message}`,
+        },
         transitions: [],
       };
     }
 
-    db.close();
-    return mcfError('multi-claude auto resume', ERR.INVALID_STATE, `Unknown pause gate: ${run.pause_gate_type}`, {});
+    const cr = completeResult.result as { packets_merged: number; feature_status: string };
+    console.error(`[multi-claude auto] Integration complete: ${cr.packets_merged} packets merged, feature ${cr.feature_status}`);
+
+    updateAutoRunStatus(dbPath, runId, 'complete', null);
+
+    return {
+      ok: true,
+      command: 'multi-claude auto resume',
+      result: {
+        run_id: runId,
+        feature_id: featureId,
+        status: 'complete',
+        waves_completed: totalWaves,
+        total_waves: totalWaves,
+        packets_merged: cr.packets_merged,
+        packets_failed: 0,
+      },
+      transitions: [],
+    };
   } catch (err) {
     return mcfError('multi-claude auto resume', ERR.DB_ERROR, `Resume failed: ${err}`, {});
   }
@@ -996,9 +1388,8 @@ async function resumeAutoRun(
 
 // ─── Status ─────────────────────────────────────────────────────
 
-function runAutoStatus(dbPath: string, runId?: string): McfResult<StatusResult> {
-  const db = openDb(dbPath);
-  try {
+export function runAutoStatus(dbPath: string, runId?: string): McfResult<StatusResult> {
+  return withDb(dbPath, (db) => {
     let run: Record<string, unknown> | undefined;
     if (runId) {
       run = db.prepare('SELECT * FROM auto_runs WHERE run_id = ?').get(runId) as Record<string, unknown> | undefined;
@@ -1017,46 +1408,172 @@ function runAutoStatus(dbPath: string, runId?: string): McfResult<StatusResult> 
       result: { run_id: run.run_id as string, feature_id: run.feature_id as string, status: run.status as string, current_wave: run.current_wave as number, total_waves: run.total_waves as number, workers, pause_reason: run.pause_reason as string | undefined },
       transitions: [],
     };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 // ─── Stop ───────────────────────────────────────────────────────
 
-function runAutoStop(dbPath: string, runId: string): McfResult<{ run_id: string; status: string; sessions_stopped: number }> {
-  const repoRoot = getRepoRoot(dbPath);
-  const db = openDb(dbPath);
-  try {
-    const run = db.prepare('SELECT status FROM auto_runs WHERE run_id = ?').get(runId) as { status: string } | undefined;
-    if (!run) return mcfError('multi-claude auto stop', ERR.RUN_NOT_FOUND, `Run '${runId}' not found`, {});
-    if (!['running', 'paused'].includes(run.status)) {
-      return mcfError('multi-claude auto stop', ERR.RUN_NOT_ACTIVE, `Run '${runId}' is '${run.status}', not active`, {});
+async function waitForStopAcknowledgement(
+  dbPath: string,
+  requestId: string,
+  pids: number[],
+  graceMs: number,
+  pollIntervalMs: number = 50,
+): Promise<{ acknowledged: boolean; livePidsRemaining: number[] }> {
+  const deadline = Date.now() + Math.max(0, graceMs);
+  while (true) {
+    if (isStopRequestAcknowledged(dbPath, requestId)) {
+      return { acknowledged: true, livePidsRemaining: [] };
     }
-
-    // Actually stop live SDK worker sessions
-    const { stoppedCount } = stopAllSessions(runId);
-    console.error(`[multi-claude auto] Stopped ${stoppedCount} live session(s) for run ${runId}`);
-
-    // Emit hook event
-    emitHookEvent(dbPath, 'wave.empty', 'run', runId, '', 'autonomous', { reason: 'manual_stop' });
-
-    // Cleanup worktrees for stopped workers
-    const incompleteWorkers = db.prepare(
-      "SELECT packet_id FROM auto_run_workers WHERE run_id = ? AND status NOT IN ('completed', 'merged')"
-    ).all(runId) as Array<{ packet_id: string }>;
-
-    for (const w of incompleteWorkers) {
-      endAttempt(dbPath, w.packet_id, 'stopped');
-      cleanupOnStop(repoRoot, w.packet_id, 'stopped', dbPath);
+    const alive = pids.filter(pid => isProcessAlive(pid));
+    if (alive.length === 0) {
+      return { acknowledged: true, livePidsRemaining: [] };
     }
-    console.error(`[multi-claude auto] Cleaned up ${incompleteWorkers.length} incomplete worker(s)`);
-
-    db.prepare('UPDATE auto_runs SET status = ?, completed_at = ? WHERE run_id = ?').run('stopped', nowISO(), runId);
-    return { ok: true, command: 'multi-claude auto stop', result: { run_id: runId, status: 'stopped', sessions_stopped: stoppedCount }, transitions: [] };
-  } finally {
-    db.close();
+    if (Date.now() >= deadline) {
+      return { acknowledged: false, livePidsRemaining: alive };
+    }
+    await new Promise((r) => setTimeout(r, Math.min(pollIntervalMs, Math.max(1, deadline - Date.now()))));
   }
+}
+
+export async function runAutoStop(
+  dbPath: string,
+  runId: string,
+  options?: { graceMs?: number },
+): Promise<McfResult<{ run_id: string; status: string; sessions_stopped: number; cross_process_acknowledged?: boolean }>> {
+  const repoRoot = getRepoRoot(dbPath);
+  const graceMs = options?.graceMs ?? 2000;
+
+  const initial = withDb(dbPath, (db) => {
+    const run = db.prepare('SELECT status FROM auto_runs WHERE run_id = ?').get(runId) as { status: string } | undefined;
+    if (!run) {
+      return { error: mcfError('multi-claude auto stop', ERR.RUN_NOT_FOUND, `Run '${runId}' not found`, {}) };
+    }
+    if (!['running', 'paused'].includes(run.status)) {
+      return { error: mcfError('multi-claude auto stop', ERR.RUN_NOT_ACTIVE, `Run '${runId}' is '${run.status}', not active`, {}) };
+    }
+
+    const incompleteWorkers = db.prepare(
+      `SELECT packet_id, process_pid, status FROM auto_run_workers WHERE run_id = ? AND status NOT IN ('completed', 'merged')`,
+    ).all(runId) as Array<{ packet_id: string; process_pid: number | null; status: string }>;
+
+    return { incompleteWorkers };
+  });
+
+  if ('error' in initial && initial.error) {
+    return initial.error;
+  }
+
+  const { incompleteWorkers } = initial as {
+    incompleteWorkers: Array<{ packet_id: string; process_pid: number | null; status: string }>;
+  };
+
+  // 1. Stop any in-process live SDK worker sessions
+  const { stoppedCount } = stopAllSessions(runId);
+  console.error(`[multi-claude auto] Stopped ${stoppedCount} in-process session(s) for run ${runId}`);
+
+  // 2. Coordinate cross-process stop if workers belong to another live PID
+  const externalLivePids = [...new Set(
+    incompleteWorkers
+      .filter(w => w.status === 'running' && w.process_pid != null && w.process_pid !== process.pid && isProcessAlive(w.process_pid))
+      .map(w => w.process_pid!),
+  )];
+
+  let crossProcessAcknowledged = false;
+  if (externalLivePids.length > 0) {
+    const requestId = requestCrossProcessStop(dbPath, runId);
+    const waitResult = await waitForStopAcknowledgement(dbPath, requestId, externalLivePids, graceMs);
+    if (!waitResult.acknowledged) {
+      return mcfError(
+        'multi-claude auto stop',
+        ERR.WORKER_FAILED,
+        `Stop request sent to run '${runId}' (PIDs: ${waitResult.livePidsRemaining.join(', ')}), but live worker(s) did not acknowledge exit within ${graceMs}ms; skipping worktree cleanup to protect active files`,
+        { run_id: runId, request_id: requestId, live_pids: waitResult.livePidsRemaining },
+      );
+    }
+    crossProcessAcknowledged = true;
+  }
+
+  // Emit hook event
+  emitHookEvent(dbPath, 'wave.empty', 'run', runId, '', 'autonomous', { reason: 'manual_stop' });
+
+  // Cleanup worktrees for stopped workers (safe because all live workers acknowledged or PIDs are dead)
+  for (const w of incompleteWorkers) {
+    endAttempt(dbPath, w.packet_id, 'abandoned');
+    cleanupOnStop(repoRoot, w.packet_id, 'stopped', dbPath);
+  }
+  console.error(`[multi-claude auto] Cleaned up ${incompleteWorkers.length} incomplete worker(s)`);
+
+  withDb(dbPath, (db) => {
+    db.prepare('UPDATE auto_runs SET status = ?, completed_at = ? WHERE run_id = ?').run('stopped', nowISO(), runId);
+  });
+
+  return {
+    ok: true,
+    command: 'multi-claude auto stop',
+    result: {
+      run_id: runId,
+      status: 'stopped',
+      sessions_stopped: stoppedCount,
+      ...(crossProcessAcknowledged ? { cross_process_acknowledged: true } : {}),
+    },
+    transitions: [],
+  };
+}
+
+export async function runAutoStopSession(
+  dbPath: string,
+  runId: string,
+  packetId: string,
+  options?: { graceMs?: number },
+): Promise<McfResult<{ run_id: string; packet_id: string; stopped: boolean; cross_process?: boolean }>> {
+  const graceMs = options?.graceMs ?? 2000;
+
+  // 1. Check in-process registry first
+  const local = stopSession(runId, packetId);
+  if (local.stopped) {
+    emitHookEvent(dbPath, 'packet.failed', 'packet', packetId, '', 'autonomous', { reason: 'manual_stop' });
+    return {
+      ok: true,
+      command: 'multi-claude auto stop-session',
+      result: { run_id: runId, packet_id: packetId, stopped: true },
+      transitions: [],
+    };
+  }
+
+  // 2. Fallback to cross-process SQLite control plane if the worker is active in another process
+  const worker = withDb(dbPath, (db) =>
+    db.prepare(
+      `SELECT status, process_pid FROM auto_run_workers WHERE run_id = ? AND packet_id = ?`,
+    ).get(runId, packetId) as { status: string; process_pid: number | null } | undefined,
+  );
+
+  if (worker && worker.status === 'running' && worker.process_pid != null && isProcessAlive(worker.process_pid)) {
+    const requestId = requestCrossProcessStop(dbPath, runId, packetId);
+    const waitResult = await waitForStopAcknowledgement(dbPath, requestId, [worker.process_pid], graceMs);
+    if (!waitResult.acknowledged) {
+      return mcfError(
+        'multi-claude auto stop-session',
+        ERR.WORKER_TIMEOUT,
+        `Stop request for '${packetId}' in run '${runId}' was not acknowledged by PID ${worker.process_pid} within ${graceMs}ms`,
+        { run_id: runId, packet_id: packetId, pid: worker.process_pid, request_id: requestId },
+      );
+    }
+    emitHookEvent(dbPath, 'packet.failed', 'packet', packetId, '', 'autonomous', { reason: 'manual_stop' });
+    return {
+      ok: true,
+      command: 'multi-claude auto stop-session',
+      result: { run_id: runId, packet_id: packetId, stopped: true, cross_process: true },
+      transitions: [],
+    };
+  }
+
+  return mcfError(
+    'multi-claude auto stop-session',
+    'SESSION_NOT_FOUND',
+    local.wasRegistered ? 'Session already completed' : 'No active session found',
+    { run_id: runId, packet_id: packetId },
+  );
 }
 
 // ─── CLI Wiring ─────────────────────────────────────────────────
@@ -1108,8 +1625,8 @@ export function autoCommand(): Command {
     .description('Gracefully stop an active run (stops all live sessions)')
     .requiredOption('--run <id>', 'Run ID')
     .option('--db-path <path>', 'DB path', '.multi-claude/execution.db')
-    .action((opts) => {
-      const result = runAutoStop(opts.dbPath, opts.run);
+    .action(async (opts) => {
+      const result = await runAutoStop(opts.dbPath, opts.run);
       console.log(JSON.stringify(result, null, 2));
       if (!result.ok) process.exit(1);
     });
@@ -1119,16 +1636,10 @@ export function autoCommand(): Command {
     .requiredOption('--run <id>', 'Run ID')
     .requiredOption('--packet <id>', 'Packet ID')
     .option('--db-path <path>', 'DB path', '.multi-claude/execution.db')
-    .action((opts) => {
-      const result = stopSession(opts.run, opts.packet);
-      if (result.stopped) {
-        // Log hook event
-        emitHookEvent(opts.dbPath, 'packet.failed', 'packet', opts.packet, '', 'autonomous', { reason: 'manual_stop' });
-        console.log(JSON.stringify({ ok: true, command: 'multi-claude auto stop-session', result: { run_id: opts.run, packet_id: opts.packet, stopped: true } }));
-      } else {
-        console.log(JSON.stringify({ ok: false, command: 'multi-claude auto stop-session', error_code: 'SESSION_NOT_FOUND', message: result.wasRegistered ? 'Session already completed' : 'No active session found' }));
-        process.exit(1);
-      }
+    .action(async (opts) => {
+      const result = await runAutoStopSession(opts.dbPath, opts.run, opts.packet);
+      console.log(JSON.stringify(result, null, 2));
+      if (!result.ok) process.exit(1);
     });
 
   return cmd;

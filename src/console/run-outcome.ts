@@ -131,9 +131,12 @@ function derivePacketOutcomes(runModel: RunModel): PacketOutcome[] {
 
 // ── Intervention summary derivation ─────────────────────────────────
 
+const PROMOTION_DECISION_ACTIONS = new Set(['approve_promotion', 'reject_promotion']);
+
 function deriveInterventions(auditEntries: AuditEntry[]): InterventionSummary {
+  const operationalEntries = auditEntries.filter(e => !PROMOTION_DECISION_ACTIONS.has(e.action));
   const summary: InterventionSummary = {
-    totalActions: auditEntries.length,
+    totalActions: operationalEntries.length,
     retries: 0,
     stops: 0,
     resumes: 0,
@@ -141,7 +144,7 @@ function deriveInterventions(auditEntries: AuditEntry[]): InterventionSummary {
     hookResolutions: 0,
   };
 
-  for (const entry of auditEntries) {
+  for (const entry of operationalEntries) {
     switch (entry.action) {
       case 'retry_packet': summary.retries++; break;
       case 'stop_run': summary.stops++; break;

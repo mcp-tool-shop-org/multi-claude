@@ -23,6 +23,32 @@ export function openDb(dbPath: string, opts?: OpenDbOptions): Database.Database 
   return db;
 }
 
+export function withDb<T>(
+  dbPath: string,
+  fn: (db: Database.Database) => T,
+  opts?: OpenDbOptions,
+): T {
+  const db = openDb(dbPath, opts);
+  try {
+    return fn(db);
+  } finally {
+    db.close();
+  }
+}
+
+export async function withDbAsync<T>(
+  dbPath: string,
+  fn: (db: Database.Database) => Promise<T>,
+  opts?: OpenDbOptions,
+): Promise<T> {
+  const db = openDb(dbPath, opts);
+  try {
+    return await fn(db);
+  } finally {
+    db.close();
+  }
+}
+
 export function migrateDb(db: Database.Database): void {
   const schema = readFileSync(SCHEMA_PATH, 'utf-8');
 

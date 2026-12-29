@@ -2,6 +2,13 @@ import { Command } from 'commander';
 import { writeFileSync } from 'node:fs';
 import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
+import {
+  isStringArray,
+  isStringRecord,
+  isUnknownArray,
+  parseJsonOrDefault,
+  parseJsonSafe,
+} from '../lib/json-parse.js';
 import type { McfResult } from '../types/common.js';
 
 interface PacketRow {
@@ -79,13 +86,11 @@ export function runRender(dbPath: string, packetId: string): McfResult<{ markdow
 
     let verificationSteps: VerificationStep[] = [];
     if (profile) {
-      try { verificationSteps = JSON.parse(profile.steps) as VerificationStep[]; } catch { /* empty */ }
+      verificationSteps = parseJsonOrDefault(profile.steps, isUnknownArray, []) as VerificationStep[];
     }
     if (packet.verification_overrides) {
-      try {
-        const overrides = JSON.parse(packet.verification_overrides) as VerificationStep[];
-        verificationSteps = [...verificationSteps, ...overrides];
-      } catch { /* empty */ }
+      const overrides = parseJsonOrDefault(packet.verification_overrides, isUnknownArray, []) as VerificationStep[];
+      verificationSteps = [...verificationSteps, ...overrides];
     }
 
     // Get attempt history
@@ -93,12 +98,25 @@ export function runRender(dbPath: string, packetId: string): McfResult<{ markdow
       SELECT attempt_number, started_by, end_reason FROM packet_attempts WHERE packet_id = ? ORDER BY attempt_number
     `).all(packetId) as AttemptRow[];
 
-    // Parse JSON fields
-    const allowedFiles = JSON.parse(packet.allowed_files) as string[];
-    const forbiddenFiles = JSON.parse(packet.forbidden_files) as string[];
-    const forbiddenRationale = JSON.parse(packet.forbidden_rationale ?? '{}') as Record<string, string>;
-    const referenceFiles = JSON.parse(packet.reference_files ?? '[]') as string[];
-    const criteria = packet.acceptance_criteria ? JSON.parse(packet.acceptance_criteria) as string[] : [];
+    // Parse JSON fields with shape guards
+    const allowedRes = parseJsonSafe(packet.allowed_files, isStringArray, 'packets.allowed_files');
+    if (!allowedRes.ok) return mcfError('multi-claude render', ERR.DB_ERROR, allowedRes.error, { packet_id: packetId });
+    const forbiddenRes = parseJsonSafe(packet.forbidden_files, isStringArray, 'packets.forbidden_files');
+    if (!forbiddenRes.ok) return mcfError('multi-claude render', ERR.DB_ERROR, forbiddenRes.error, { packet_id: packetId });
+    const rationaleRes = parseJsonSafe(packet.forbidden_rationale ?? '{}', isStringRecord, 'packets.forbidden_rationale');
+    if (!rationaleRes.ok) return mcfError('multi-claude render', ERR.DB_ERROR, rationaleRes.error, { packet_id: packetId });
+    const referenceRes = parseJsonSafe(packet.reference_files ?? '[]', isStringArray, 'packets.reference_files');
+    if (!referenceRes.ok) return mcfError('multi-claude render', ERR.DB_ERROR, referenceRes.error, { packet_id: packetId });
+    const criteriaRes = packet.acceptance_criteria
+      ? parseJsonSafe(packet.acceptance_criteria, isStringArray, 'packets.acceptance_criteria')
+      : { ok: true as const, value: [] as string[] };
+    if (!criteriaRes.ok) return mcfError('multi-claude render', ERR.DB_ERROR, criteriaRes.error, { packet_id: packetId });
+
+    const allowedFiles = allowedRes.value;
+    const forbiddenFiles = forbiddenRes.value;
+    const forbiddenRationale = rationaleRes.value;
+    const referenceFiles = referenceRes.value;
+    const criteria = criteriaRes.value;
 
     // Build markdown
     const lines: string[] = [];

@@ -100,12 +100,62 @@ IF YOU ENCOUNTER AN ERROR:
 
 // ─── Validation Helpers ─────────────────────────────────────────
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+import { isPlainObject, isStringArray } from '../lib/json-parse.js';
+
+function emptyWritebackPayload(): WritebackPayload {
+  return {
+    writeback: {
+      module: '',
+      change_type: '',
+      summary: '',
+      files_touched: [],
+      contract_delta: 'none',
+      risks: '',
+      dependencies_affected: [],
+      tests_added: [],
+      docs_required: false,
+      architecture_impact: null,
+      relationship_suggestions: [],
+      prose: {
+        what_changed: '',
+        why_changed: '',
+        what_to_watch: '',
+        what_affects_next: '',
+      },
+    },
+  };
 }
 
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+function toStringOrEmpty(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
+
+function toStringArrayOrEmpty(v: unknown): string[] {
+  return isStringArray(v) ? v : [];
+}
+
+function buildWritebackPayload(w: Record<string, unknown>, prose: Record<string, unknown>): WritebackPayload {
+  return {
+    writeback: {
+      module: toStringOrEmpty(w.module),
+      change_type: toStringOrEmpty(w.change_type),
+      summary: toStringOrEmpty(w.summary),
+      files_touched: toStringArrayOrEmpty(w.files_touched),
+      contract_delta: toStringOrEmpty(w.contract_delta) || 'none',
+      risks: toStringOrEmpty(w.risks),
+      dependencies_affected: toStringArrayOrEmpty(w.dependencies_affected),
+      tests_added: toStringArrayOrEmpty(w.tests_added),
+      docs_required: typeof w.docs_required === 'boolean' ? w.docs_required : false,
+      architecture_impact: typeof w.architecture_impact === 'string' ? w.architecture_impact : null,
+      relationship_suggestions: toStringArrayOrEmpty(w.relationship_suggestions),
+      prose: {
+        what_changed: toStringOrEmpty(prose.what_changed),
+        why_changed: toStringOrEmpty(prose.why_changed),
+        what_to_watch: toStringOrEmpty(prose.what_to_watch),
+        what_affects_next: toStringOrEmpty(prose.what_affects_next),
+      },
+    },
+  };
 }
 
 export function validateArtifactManifest(raw: string): { manifest: ArtifactManifest } | { error: string } {
@@ -133,19 +183,38 @@ export function validateArtifactManifest(raw: string): { manifest: ArtifactManif
   const totalFiles = m.files_created.length + m.files_modified.length;
   if (totalFiles === 0) return { error: 'No files created or modified' };
 
-  return { manifest: m as unknown as ArtifactManifest };
+  return {
+    manifest: {
+      files_created: m.files_created,
+      files_modified: m.files_modified,
+      files_deleted: m.files_deleted,
+      test_files: m.test_files,
+    },
+  };
 }
 
 export function validateWriteback(raw: string, required: boolean): { writeback: WritebackPayload } | { error: string } {
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { return { error: 'Invalid JSON in writeback.json' }; }
 
-  if (!required) {
-    return { writeback: parsed as unknown as WritebackPayload };
-  }
-
   if (!isPlainObject(parsed)) {
     return { error: 'writeback.json must be a JSON object' };
+  }
+
+  if (!required) {
+    if (!Object.hasOwn(parsed, 'writeback') || parsed.writeback === undefined || parsed.writeback === null) {
+      return { writeback: emptyWritebackPayload() };
+    }
+    if (!isPlainObject(parsed.writeback)) {
+      return { error: 'Optional writeback.json "writeback" field must be an object when present' };
+    }
+    const optProse = Object.hasOwn(parsed.writeback, 'prose') && parsed.writeback.prose !== undefined
+      ? parsed.writeback.prose
+      : {};
+    if (!isPlainObject(optProse)) {
+      return { error: 'Optional writeback.json "writeback.prose" field must be an object when present' };
+    }
+    return { writeback: buildWritebackPayload(parsed.writeback, optProse) };
   }
 
   const w = Object.hasOwn(parsed, 'writeback') ? parsed.writeback : undefined;
@@ -182,5 +251,5 @@ export function validateWriteback(raw: string, required: boolean): { writeback: 
     return { error: 'Writeback summary is too generic — describe what actually changed' };
   }
 
-  return { writeback: parsed as unknown as WritebackPayload };
+  return { writeback: buildWritebackPayload(w, prose) };
 }

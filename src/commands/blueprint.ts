@@ -1,5 +1,15 @@
 import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
+import { isPlainObject, parseJson } from '../lib/json-parse.js';
+import type { RunBlueprint, RunPlan } from '../planner/schema.js';
+
+function isRunPlan(v: unknown): v is RunPlan {
+  return isPlainObject(v) && typeof v.id === 'string' && isPlainObject(v.input) && isPlainObject(v.assessment);
+}
+
+function isRunBlueprint(v: unknown): v is RunBlueprint {
+  return isPlainObject(v) && typeof v.id === 'string' && typeof v.planId === 'string';
+}
 
 export function blueprintCommand(): Command {
   const cmd = new Command('blueprint').description('Packet graph freeze — generate and freeze lawful blueprints');
@@ -13,18 +23,33 @@ export function blueprintCommand(): Command {
       try {
         const { initBlueprint } = await import('../planner/freeze.js');
 
-        let plan;
+        let plan: RunPlan;
         if (opts.planFile) {
           const raw = readFileSync(opts.planFile, 'utf-8');
-          plan = JSON.parse(raw);
+          plan = parseJson(raw, isRunPlan, opts.planFile);
         } else {
           // Minimal stub plan — caller is expected to provide --plan-file in production
           plan = {
             id: `plan-${Date.now()}`,
             createdAt: new Date().toISOString(),
             version: 1,
-            input: { workClass: 'backend_state', packetCount: 1 },
-            assessment: { mode: 'multi_claude', fitLevel: 'moderate', reasons: [] },
+            input: {
+              workClass: 'backend_state',
+              packetCount: 1,
+              couplingLevel: 'moderate',
+              ownershipClarity: 'clear',
+              repoStability: 'stable',
+              objectivePriority: 'balanced',
+            },
+            assessment: {
+              mode: 'multi_claude',
+              fitLevel: 'moderate',
+              predictedGradeRange: ['B', 'A'],
+              breakEvenEstimate: 1,
+              reasons: [],
+              warnings: [],
+              suggestedTemplate: opts.template,
+            },
             frozen: false,
           };
         }
@@ -46,7 +71,7 @@ export function blueprintCommand(): Command {
         const { validateBlueprint } = await import('../planner/freeze.js');
 
         const raw = readFileSync(opts.file, 'utf-8');
-        const blueprint = JSON.parse(raw);
+        const blueprint = parseJson(raw, isRunBlueprint, opts.file);
         const result = validateBlueprint(blueprint);
         console.log(JSON.stringify({ ok: true, command: 'multi-claude blueprint validate', result }, null, 2));
       } catch (err) {
@@ -64,7 +89,7 @@ export function blueprintCommand(): Command {
         const { freezeBlueprint } = await import('../planner/freeze.js');
 
         const raw = readFileSync(opts.file, 'utf-8');
-        const blueprint = JSON.parse(raw);
+        const blueprint = parseJson(raw, isRunBlueprint, opts.file);
         const result = freezeBlueprint(blueprint);
         console.log(JSON.stringify({ ok: true, command: 'multi-claude blueprint freeze', result }, null, 2));
       } catch (err) {
@@ -82,7 +107,7 @@ export function blueprintCommand(): Command {
         const { renderContractFreeze } = await import('../planner/freeze.js');
 
         const raw = readFileSync(opts.file, 'utf-8');
-        const blueprint = JSON.parse(raw);
+        const blueprint = parseJson(raw, isRunBlueprint, opts.file);
         const result = renderContractFreeze(blueprint);
         console.log(result);
       } catch (err) {

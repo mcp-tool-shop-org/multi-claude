@@ -1,14 +1,18 @@
 /**
- * Session Registry — tracks live worker sessions for external stop control.
+ * Session Registry — tracks live worker sessions for external stop control
+ * and coordinates cross-process CLI stop requests via SQLite.
  *
- * The registry is in-memory only (lives for the duration of the auto run process).
- * It maps (runId, packetId) → WorkerSessionHandle so that:
- *   - CLI stop commands can target a specific live session
- *   - Timeout cleanup can abort specific sessions
- *   - Evidence is preserved on stop
+ * In-process Map maps (runId, packetId) -> WorkerSessionHandle.
+ * Cross-process stop requests are persisted in `auto_stop_requests` so
+ * separate `multi-claude auto stop` / `stop-session` CLI invocations can
+ * abort live workers in an active orchestrator process safely across
+ * Linux, macOS, and Windows.
  */
 
+import type Database from 'better-sqlite3';
 import type { WorkerSessionHandle } from './types.js';
+import { withDb } from '../db/connection.js';
+import { generateId, nowISO } from '../lib/ids.js';
 
 interface RegisteredSession {
   handle: WorkerSessionHandle;
@@ -77,4 +81,135 @@ export function listActiveSessions(): Array<{ runId: string; packetId: string; r
 /** Get registry size */
 export function registrySize(): number {
   return registry.size;
+}
+
+// ─── Cross-Process SQLite Stop Control Plane ────────────────────────
+
+const STOP_REQUESTS_DDL = `
+  CREATE TABLE IF NOT EXISTS auto_stop_requests (
+    request_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    packet_id TEXT,
+    requested_at TEXT NOT NULL,
+    acknowledged_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_auto_stop_requests_run
+    ON auto_stop_requests(run_id, acknowledged_at);
+`;
+
+export function ensureStopRequestsTable(db: Database.Database): void {
+  db.exec(STOP_REQUESTS_DDL);
+}
+
+/**
+ * Persist a cross-process stop request in SQLite for a run (packetId omitted)
+ * or a specific worker session (packetId provided).
+ */
+export function requestCrossProcessStop(
+  dbPath: string,
+  runId: string,
+  packetId?: string,
+): string {
+  const requestId = generateId('stp');
+  withDb(dbPath, (db) => {
+    ensureStopRequestsTable(db);
+    db.prepare(`
+      INSERT INTO auto_stop_requests (request_id, run_id, packet_id, requested_at, acknowledged_at)
+      VALUES (?, ?, ?, ?, NULL)
+    `).run(requestId, runId, packetId ?? null, nowISO());
+  });
+  return requestId;
+}
+
+/**
+ * Check whether a cross-process stop request has been acknowledged by the live orchestrator.
+ */
+export function isStopRequestAcknowledged(dbPath: string, requestId: string): boolean {
+  return withDb(dbPath, (db) => {
+    ensureStopRequestsTable(db);
+    const row = db.prepare(
+      `SELECT acknowledged_at FROM auto_stop_requests WHERE request_id = ?`,
+    ).get(requestId) as { acknowledged_at: string | null } | undefined;
+    return Boolean(row?.acknowledged_at);
+  });
+}
+
+/**
+ * Poll unacknowledged stop requests for a live run, abort matching in-process
+ * handles, and mark requests acknowledged.
+ */
+export function pollStopRequests(
+  dbPath: string,
+  runId: string,
+): { acknowledgedCount: number; abortedSessions: number } {
+  let acknowledgedCount = 0;
+  let abortedSessions = 0;
+
+  try {
+    withDb(dbPath, (db) => {
+      ensureStopRequestsTable(db);
+      const pending = db.prepare(`
+        SELECT request_id, packet_id FROM auto_stop_requests
+        WHERE run_id = ? AND acknowledged_at IS NULL
+        ORDER BY requested_at ASC
+      `).all(runId) as Array<{ request_id: string; packet_id: string | null }>;
+
+      if (pending.length === 0) return;
+
+      const ackStmt = db.prepare(
+        `UPDATE auto_stop_requests SET acknowledged_at = ? WHERE request_id = ?`,
+      );
+      const now = nowISO();
+
+      for (const req of pending) {
+        if (req.packet_id) {
+          const res = stopSession(runId, req.packet_id);
+          if (res.stopped) abortedSessions++;
+        } else {
+          const res = stopAllSessions(runId);
+          abortedSessions += res.stoppedCount;
+        }
+        ackStmt.run(now, req.request_id);
+        acknowledgedCount++;
+      }
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[multi-claude session-registry] Failed polling stop requests for '${runId}': ${msg}`);
+  }
+
+  return { acknowledgedCount, abortedSessions };
+}
+
+/**
+ * Start a lightweight background poller for cross-process stop requests.
+ * The timer is unref'd so it never prevents clean Node exit.
+ */
+export function startStopRequestPoller(
+  dbPath: string,
+  runId: string,
+  intervalMs: number = 250,
+): { stop: () => void } {
+  const timer = setInterval(() => {
+    pollStopRequests(dbPath, runId);
+  }, intervalMs);
+  timer.unref();
+  return {
+    stop: () => clearInterval(timer),
+  };
+}
+
+/**
+ * Check whether an OS process ID is currently alive (cross-platform Linux/macOS/Windows).
+ */
+export function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    // EPERM means the process exists but we lack permission to signal it
+    return code === 'EPERM';
+  }
 }

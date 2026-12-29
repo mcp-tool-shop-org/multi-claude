@@ -4,6 +4,7 @@
  */
 
 import { openDb } from '../db/connection.js';
+import { isPlainObject, isStringArray, parseJsonOrDefault } from '../lib/json-parse.js';
 import { nowISO } from '../lib/ids.js';
 import type Database from 'better-sqlite3';
 
@@ -241,15 +242,13 @@ export function queryRunModelWithDb(db: Database.Database, runId?: string): RunM
 
   if (blueprint) {
     workClass = blueprint.work_class;
-    try {
-      const assessment = JSON.parse(blueprint.assessment_json) as {
-        predicted_fit?: string;
-        predicted_grade_range?: [string, string];
-      };
-      predictedFit = assessment.predicted_fit ?? null;
-      predictedGradeRange = assessment.predicted_grade_range ?? null;
-    } catch {
-      // assessment_json may not parse or not have expected shape
+    const assessment = parseJsonOrDefault(blueprint.assessment_json, isPlainObject, null);
+    if (assessment) {
+      predictedFit = typeof assessment.predicted_fit === 'string' ? assessment.predicted_fit : null;
+      const range = assessment.predicted_grade_range;
+      predictedGradeRange = isStringArray(range) && range.length === 2
+        ? [range[0]!, range[1]!]
+        : null;
     }
   }
 

@@ -286,4 +286,75 @@ describe('Control Plane Monitor WCAG 2.2 AA & auth/polling contracts', () => {
     const client = readMonitorFile('src/lib/api/command-client.ts');
     expect(client.match(/getAuthHeaders\(\)/g)).toHaveLength(2);
   });
+
+  it('re-exports canonical backend types with zero duplicated domain unions and maps all 5 HealthState values', () => {
+    const types = readMonitorFile('src/lib/types.ts');
+    expect(types).toContain("from '../../../../src/monitor/types.js'");
+    expect(types).toContain("from '../../../../src/handoff/intervention/types.js'");
+    expect(types).toContain("from '../../../../src/handoff/promotion/types.js'");
+    expect(types).toContain("from '../../../../src/handoff/routing/types.js'");
+    expect(types).toContain("from '../../../../src/handoff/decision/types.js'");
+    expect(types).not.toMatch(/export type (RoutingLane|HealthState|InterventionAction|BreachCode|PromotionStatus|DecisionAction)\s*=/);
+
+    const statusDot = readMonitorFile('src/components/StatusDot.tsx');
+    for (const state of ['healthy', 'pressured', 'degraded', 'breached', 'frozen']) {
+      expect(statusDot).toContain(`${state}:`);
+    }
+    expect(statusDot).toContain("?? 'bg-gray-500'");
+    expect(statusDot).toContain("?? 'badge-gray'");
+
+    const cliBin = readFileSync(resolve(ROOT, 'bin/multi-claude.ts'), 'utf8');
+    expect(cliBin).toContain("import { monitorCommand } from '../src/monitor/monitor-command.js'");
+    expect(cliBin).toContain('program.addCommand(monitorCommand())');
+  });
+
+  it('fixes WCAG 2.2 document titles, heading hierarchy, viewport-clamped tooltips, and persistent error feedback', () => {
+    const titleHook = readMonitorFile('src/hooks/useDocumentTitle.ts');
+    expect(titleHook).toContain('document.title = title');
+
+    for (const rel of [
+      'src/pages/OverviewPage.tsx',
+      'src/pages/QueuePage.tsx',
+      'src/pages/ItemDetailPage.tsx',
+      'src/pages/LanesPage.tsx',
+      'src/pages/ActivityPage.tsx',
+    ]) {
+      expect(readMonitorFile(rel), rel).toContain('useDocumentTitle(');
+    }
+
+    // Sequential heading outlines (SC 1.3.1)
+    const overview = readMonitorFile('src/pages/OverviewPage.tsx');
+    expect(overview).toContain('<h2 className="text-xs text-muted uppercase tracking-wider mb-2">Active Policy</h2>');
+    expect(overview).toContain('<h2 className="text-xs text-muted uppercase tracking-wider mb-2">Active Trials</h2>');
+
+    const lanes = readMonitorFile('src/pages/LanesPage.tsx');
+    expect(lanes).toContain('<h3 className="text-sm font-medium text-gray-200">{lane.lane}</h3>');
+
+    const detail = readMonitorFile('src/pages/ItemDetailPage.tsx');
+    expect(detail).toContain('<h2 className="text-xs text-muted uppercase tracking-wider mb-2">Actions</h2>');
+
+    const workbench = readMonitorFile('src/components/actions/DecisionWorkbench.tsx');
+    expect(workbench).toContain('<h2 className="text-xs text-muted uppercase tracking-wider">Decision Workbench</h2>');
+
+    // Viewport-clamped wrapping tooltips (SC 1.4.10 & SC 1.4.13)
+    const tooltip = readMonitorFile('src/components/actions/ActionTooltip.tsx');
+    expect(tooltip).not.toContain('whitespace-nowrap');
+    expect(tooltip).toContain('whitespace-normal break-words');
+    expect(tooltip).toContain('max-w-[calc(100vw-2rem)]');
+    expect(tooltip).toContain('getBoundingClientRect');
+
+    // Persistent error toast, hover/focus pause on success, manual Close buttons (SC 2.2.1)
+    const toast = readMonitorFile('src/components/actions/ActionToast.tsx');
+    expect(toast).toContain('if (!hasToast || !isSuccess || paused) return');
+    expect(toast).toContain('aria-label="Dismiss notification"');
+    expect(toast).toContain('aria-label="Dismiss error notification"');
+    expect(toast).toContain('onMouseEnter={handleMouseEnter}');
+    expect(toast).toContain('onFocus={handleFocus}');
+
+    // Dialogs stay open on error (check result.ok before closing)
+    const queue = readMonitorFile('src/pages/QueuePage.tsx');
+    expect(queue).toContain('if (result.ok) closeDialog()');
+    expect(detail).toContain('if (result.ok) closeDialog()');
+    expect(detail).toContain('if (result.ok) closeDecisionDialog()');
+  });
 });

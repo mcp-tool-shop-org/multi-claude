@@ -93,10 +93,7 @@ export function resolveLastValidHandoffForPacket(
   sourcePacketId: string,
   projectId: string,
 ): ResolvedHandoff | ResolvedHandoffError {
-  // Query handoff_packet_versions for scope containing this sourcePacketId
-  // Since HandoffStore doesn't have a direct query for this, we look through
-  // packet records by project and check scope
-  const handoffId = findHandoffBySourcePacket(store, sourcePacketId, projectId);
+  const handoffId = store.findHandoffBySourcePacket(sourcePacketId, projectId);
   if (!handoffId) {
     return {
       ok: false,
@@ -106,42 +103,4 @@ export function resolveLastValidHandoffForPacket(
   }
 
   return resolveLastValidHandoff(store, handoffId);
-}
-
-/**
- * Find the handoff ID for a given source packet ID by scanning versions.
- * Returns the most recent handoff that references this source packet.
- */
-function findHandoffBySourcePacket(
-  store: HandoffStore,
-  sourcePacketId: string,
-  projectId: string,
-): HandoffId | null {
-  // We need to query by project_id and then check scope JSON for sourcePacketId.
-  // The store has getPacket by ID, but we need a project-scoped lookup.
-  // Use the DB directly via the store's internal methods.
-  // Since we don't have a direct query, we use a pragmatic approach:
-  // query the handoff_packets table filtered by project_id, then check scopes.
-  const db = (store as unknown as { db: { prepare: (sql: string) => { all: (...args: unknown[]) => unknown[] } } }).db;
-
-  const rows = db.prepare(
-    `SELECT hp.handoff_id, hpv.scope_json
-     FROM handoff_packets hp
-     JOIN handoff_packet_versions hpv ON hpv.handoff_id = hp.handoff_id
-     WHERE hp.project_id = ?
-     ORDER BY hp.created_at DESC, hpv.packet_version DESC`,
-  ).all(projectId) as Array<{ handoff_id: string; scope_json: string }>;
-
-  for (const row of rows) {
-    try {
-      const scope = JSON.parse(row.scope_json) as { sourcePacketId?: string };
-      if (scope.sourcePacketId === sourcePacketId) {
-        return row.handoff_id;
-      }
-    } catch {
-      // Skip malformed scope JSON
-    }
-  }
-
-  return null;
 }

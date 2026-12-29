@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
 import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
+import { isUnknownArray, parseJsonSafe } from '../lib/json-parse.js';
 import { isValidPacketId, generateId, nowISO } from '../lib/ids.js';
 
 import type { McfResult, PacketLayer, PacketRole, FeatureStatus } from '../types/common.js';
@@ -277,7 +278,12 @@ export function packetCommand(): Command {
     .option('--db-path <path>', 'DB path', '.multi-claude/execution.db')
     .action((opts) => {
       const raw = readFileSync(opts.fromFile, 'utf-8');
-      const packets: PacketDef[] = JSON.parse(raw);
+      const parsed = parseJsonSafe(raw, isUnknownArray, opts.fromFile);
+      if (!parsed.ok) {
+        console.log(JSON.stringify(mcfError('multi-claude packet create', ERR.INVALID_STATE, parsed.error, { file: opts.fromFile }), null, 2));
+        process.exit(1);
+      }
+      const packets = parsed.value as PacketDef[];
       const result = runPacketCreate(opts.dbPath, opts.feature, packets);
       console.log(JSON.stringify(result, null, 2));
       if (!result.ok) process.exit(1);

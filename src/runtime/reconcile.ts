@@ -2,7 +2,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { ArtifactManifest } from '../schema/submission.js';
+import { validateArtifactManifest, type ArtifactManifest } from '../schema/submission.js';
 import { minimatch, normalizeRepoPath } from '../lib/glob.js';
 
 const execFileAsync = promisify(execFile);
@@ -23,15 +23,57 @@ export interface ReconciliationResult {
   missingDeclaredFiles: string[];
 }
 
-const IGNORED_BUILD_PATTERNS = [
-  'node_modules/',
-  'dist/',
-  'target/',
-  '.tsbuildinfo',
-  'pnpm-lock.yaml',
-  'Cargo.lock',
-  '.multi-claude/',
-];
+/**
+ * Validate a Git ref / commit hash before passing it to `git diff`.
+ * Rejects empty strings, leading hyphens (option injection), whitespace,
+ * control characters, NUL bytes, and revision range tokens (`..`).
+ */
+export function validateBaseCommitRef(baseCommit: string): void {
+  if (
+    !baseCommit ||
+    baseCommit.startsWith('-') ||
+    baseCommit.includes('\0') ||
+    baseCommit.includes('..') ||
+    !/^[A-Za-z0-9._/@^{}~+-]+$/.test(baseCommit)
+  ) {
+    throw new Error(`Invalid base commit reference: '${baseCommit}'`);
+  }
+}
+
+/**
+ * Anchored check for non-source build artifacts excluded from undeclared-file noise.
+ * Never skips paths that merely contain a build directory name as a substring
+ * (e.g. `src/target/auth.ts`, `src/redist/index.ts`, `src/Cargo.lock.ts`).
+ */
+export function isIgnoredBuildArtifact(file: string): boolean {
+  const normalized = file.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (
+    normalized.startsWith('dist/') ||
+    normalized.startsWith('target/') ||
+    normalized.startsWith('.multi-claude/')
+  ) {
+    return true;
+  }
+  if (
+    normalized === 'node_modules' ||
+    normalized.startsWith('node_modules/') ||
+    normalized.includes('/node_modules/')
+  ) {
+    return true;
+  }
+  if (
+    normalized === 'pnpm-lock.yaml' ||
+    normalized.endsWith('/pnpm-lock.yaml') ||
+    normalized === 'Cargo.lock' ||
+    normalized.endsWith('/Cargo.lock')
+  ) {
+    return true;
+  }
+  if (normalized.endsWith('.tsbuildinfo')) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Parse `git status --porcelain=v1 -uall -z` output into created/modified/deleted lists.
@@ -150,67 +192,94 @@ function mergeDiffs(a: ActualDiff, b: ActualDiff): ActualDiff {
 }
 
 /**
- * Get actual changed files from git in a worktree using ONE `git status --porcelain=v1 -uall -z` call
- * (plus `git diff --name-status -z <baseCommit> HEAD` when a base commit is supplied so hidden commits
- * on the worker branch are also captured).
+ * Get actual changed files from git in a worktree using ONE `git status --porcelain=v1 -uall -z --` call
+ * (plus `git diff --name-status -z --end-of-options <baseCommit> HEAD --` when a base commit is supplied
+ * so hidden commits on the worker branch are also captured).
+ * Fails closed: throws a descriptive Error if `baseCommit` is invalid or any Git command fails.
  */
 export function getActualDiff(worktreePath: string, baseCommit?: string): ActualDiff {
+  if (baseCommit !== undefined) {
+    validateBaseCommitRef(baseCommit);
+  }
+
+  let statusRaw: string;
   try {
-    const statusRaw = execFileSync('git', ['status', '--porcelain=v1', '-uall', '-z'], {
+    statusRaw = execFileSync('git', ['status', '--porcelain=v1', '-uall', '-z', '--'], {
       cwd: worktreePath,
       encoding: 'utf-8',
       stdio: ['pipe', 'pipe', 'pipe'],
     });
-    const workingDiff = parsePorcelainStatusZ(statusRaw);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`git status failed in worktree '${worktreePath}': ${msg}`);
+  }
 
-    if (!baseCommit) {
-      return workingDiff;
-    }
+  const workingDiff = parsePorcelainStatusZ(statusRaw);
 
-    try {
-      const committedRaw = execFileSync('git', ['diff', '--name-status', '-z', baseCommit, 'HEAD'], {
+  if (!baseCommit) {
+    return workingDiff;
+  }
+
+  let committedRaw: string;
+  try {
+    committedRaw = execFileSync(
+      'git',
+      ['diff', '--name-status', '-z', '--end-of-options', baseCommit, 'HEAD', '--'],
+      {
         cwd: worktreePath,
         encoding: 'utf-8',
         stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      return mergeDiffs(parseCommittedDiffZ(committedRaw), workingDiff);
-    } catch {
-      return workingDiff;
-    }
-  } catch {
-    return { created: [], modified: [], deleted: [] };
+      },
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`git diff failed for baseCommit '${baseCommit}' in '${worktreePath}': ${msg}`);
   }
+
+  return mergeDiffs(parseCommittedDiffZ(committedRaw), workingDiff);
 }
 
 /**
- * Non-blocking async variant of getActualDiff.
+ * Non-blocking async variant of getActualDiff. Fails closed on invalid baseCommit or Git errors.
  */
 export async function getActualDiffAsync(worktreePath: string, baseCommit?: string): Promise<ActualDiff> {
+  if (baseCommit !== undefined) {
+    validateBaseCommitRef(baseCommit);
+  }
+
+  let statusRaw: string;
   try {
-    const { stdout: statusRaw } = await execFileAsync(
+    const res = await execFileAsync(
       'git',
-      ['status', '--porcelain=v1', '-uall', '-z'],
+      ['status', '--porcelain=v1', '-uall', '-z', '--'],
       { cwd: worktreePath, encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 },
     );
-    const workingDiff = parsePorcelainStatusZ(statusRaw);
-
-    if (!baseCommit) {
-      return workingDiff;
-    }
-
-    try {
-      const { stdout: committedRaw } = await execFileAsync(
-        'git',
-        ['diff', '--name-status', '-z', baseCommit, 'HEAD'],
-        { cwd: worktreePath, encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 },
-      );
-      return mergeDiffs(parseCommittedDiffZ(committedRaw), workingDiff);
-    } catch {
-      return workingDiff;
-    }
-  } catch {
-    return { created: [], modified: [], deleted: [] };
+    statusRaw = res.stdout;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`git status failed in worktree '${worktreePath}': ${msg}`);
   }
+
+  const workingDiff = parsePorcelainStatusZ(statusRaw);
+
+  if (!baseCommit) {
+    return workingDiff;
+  }
+
+  let committedRaw: string;
+  try {
+    const res = await execFileAsync(
+      'git',
+      ['diff', '--name-status', '-z', '--end-of-options', baseCommit, 'HEAD', '--'],
+      { cwd: worktreePath, encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 },
+    );
+    committedRaw = res.stdout;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`git diff failed for baseCommit '${baseCommit}' in '${worktreePath}': ${msg}`);
+  }
+
+  return mergeDiffs(parseCommittedDiffZ(committedRaw), workingDiff);
 }
 
 function evaluateReconciliation(
@@ -255,7 +324,7 @@ function evaluateReconciliation(
   // Filter out non-source build artifacts ONLY if they do not match any forbidden pattern
   const filteredActual = [...actualSet].filter(file => {
     if (matchesAny(file, forbiddenFiles)) return true;
-    return !IGNORED_BUILD_PATTERNS.some(p => file.includes(p));
+    return !isIgnoredBuildArtifact(file);
   });
   const filteredActualSet = new Set(filteredActual);
 
@@ -321,9 +390,27 @@ function loadManifest(outputDir: string): { manifest: ArtifactManifest } | { err
     };
   }
 
+  let raw: string;
   try {
-    const manifest = JSON.parse(readFileSync(artifactsPath, 'utf-8')) as ArtifactManifest;
-    return { manifest };
+    raw = readFileSync(artifactsPath, 'utf-8');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      errorResult: {
+        pass: false,
+        errors: [`Failed to read artifacts.json: ${msg}`],
+        warnings: [],
+        actualFiles: { created: [], modified: [], deleted: [] },
+        declaredFiles: { created: [], modified: [], deleted: [] },
+        undeclaredFiles: [],
+        missingDeclaredFiles: [],
+      },
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
   } catch {
     return {
       errorResult: {
@@ -337,6 +424,62 @@ function loadManifest(outputDir: string): { manifest: ArtifactManifest } | { err
       },
     };
   }
+
+  // Note: reconcile allows empty files_created + files_modified (e.g. deletions-only or hidden commit checks),
+  // so validate structure cleanly when validateArtifactManifest fails solely on zero created/modified.
+  const validated = validateArtifactManifest(raw);
+  if ('manifest' in validated) {
+    return { manifest: validated.manifest };
+  }
+  if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    !Array.isArray(parsed) &&
+    Array.isArray((parsed as Record<string, unknown>).files_created) &&
+    Array.isArray((parsed as Record<string, unknown>).files_modified) &&
+    Array.isArray((parsed as Record<string, unknown>).files_deleted) &&
+    Array.isArray((parsed as Record<string, unknown>).test_files)
+  ) {
+    const rec = parsed as Record<string, unknown>;
+    const toStrings = (arr: unknown[]): string[] => arr.filter((v): v is string => typeof v === 'string');
+    return {
+      manifest: {
+        files_created: toStrings(rec.files_created as unknown[]),
+        files_modified: toStrings(rec.files_modified as unknown[]),
+        files_deleted: toStrings(rec.files_deleted as unknown[]),
+        test_files: toStrings(rec.test_files as unknown[]),
+      },
+    };
+  }
+
+  return {
+    errorResult: {
+      pass: false,
+      errors: [validated.error],
+      warnings: [],
+      actualFiles: { created: [], modified: [], deleted: [] },
+      declaredFiles: { created: [], modified: [], deleted: [] },
+      undeclaredFiles: [],
+      missingDeclaredFiles: [],
+    },
+  };
+}
+
+function diffErrorResult(manifest: ArtifactManifest, err: unknown): ReconciliationResult {
+  const msg = err instanceof Error ? err.message : String(err);
+  return {
+    pass: false,
+    errors: [msg],
+    warnings: [],
+    actualFiles: { created: [], modified: [], deleted: [] },
+    declaredFiles: {
+      created: manifest.files_created,
+      modified: manifest.files_modified,
+      deleted: manifest.files_deleted,
+    },
+    undeclaredFiles: [],
+    missingDeclaredFiles: [],
+  };
 }
 
 /** Reconcile declared manifest against actual worktree diff (sync) */
@@ -346,12 +489,30 @@ export function reconcileOutput(
   allowedFiles: string[],
   forbiddenFiles: string[],
   baseCommit?: string,
+  precomputed?: { actualDiff?: ActualDiff; manifest?: ArtifactManifest },
 ): ReconciliationResult {
-  const loaded = loadManifest(outputDir);
-  if ('errorResult' in loaded) return loaded.errorResult;
+  let manifest: ArtifactManifest;
+  if (precomputed?.manifest) {
+    manifest = precomputed.manifest;
+  } else {
+    const loaded = loadManifest(outputDir);
+    if ('errorResult' in loaded) return loaded.errorResult;
+    manifest = loaded.manifest;
+  }
 
-  const actual = getActualDiff(worktreePath, baseCommit);
-  return evaluateReconciliation(actual, loaded.manifest, allowedFiles, forbiddenFiles);
+  let actual: ActualDiff;
+  try {
+    if (precomputed?.actualDiff) {
+      if (baseCommit !== undefined) validateBaseCommitRef(baseCommit);
+      actual = precomputed.actualDiff;
+    } else {
+      actual = getActualDiff(worktreePath, baseCommit);
+    }
+  } catch (err) {
+    return diffErrorResult(manifest, err);
+  }
+
+  return evaluateReconciliation(actual, manifest, allowedFiles, forbiddenFiles);
 }
 
 /** Reconcile declared manifest against actual worktree diff (async) */
@@ -361,10 +522,28 @@ export async function reconcileOutputAsync(
   allowedFiles: string[],
   forbiddenFiles: string[],
   baseCommit?: string,
+  precomputed?: { actualDiff?: ActualDiff; manifest?: ArtifactManifest },
 ): Promise<ReconciliationResult> {
-  const loaded = loadManifest(outputDir);
-  if ('errorResult' in loaded) return loaded.errorResult;
+  let manifest: ArtifactManifest;
+  if (precomputed?.manifest) {
+    manifest = precomputed.manifest;
+  } else {
+    const loaded = loadManifest(outputDir);
+    if ('errorResult' in loaded) return loaded.errorResult;
+    manifest = loaded.manifest;
+  }
 
-  const actual = await getActualDiffAsync(worktreePath, baseCommit);
-  return evaluateReconciliation(actual, loaded.manifest, allowedFiles, forbiddenFiles);
+  let actual: ActualDiff;
+  try {
+    if (precomputed?.actualDiff) {
+      if (baseCommit !== undefined) validateBaseCommitRef(baseCommit);
+      actual = precomputed.actualDiff;
+    } else {
+      actual = await getActualDiffAsync(worktreePath, baseCommit);
+    }
+  } catch (err) {
+    return diffErrorResult(manifest, err);
+  }
+
+  return evaluateReconciliation(actual, manifest, allowedFiles, forbiddenFiles);
 }

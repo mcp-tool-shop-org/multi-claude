@@ -47,6 +47,7 @@ const MIGRATIONS = [
 
   `CREATE INDEX IF NOT EXISTS idx_supervisor_events_claim ON supervisor_events(claim_id)`,
   `CREATE INDEX IF NOT EXISTS idx_supervisor_events_queue ON supervisor_events(queue_item_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_supervisor_events_created ON supervisor_events(created_at DESC, event_id DESC)`,
 ];
 
 export function migrateSupervisorSchema(db: Database.Database): void {

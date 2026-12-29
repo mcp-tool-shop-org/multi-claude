@@ -6,11 +6,41 @@
  */
 
 import type Database from 'better-sqlite3';
-import type { DecisionBrief } from '../decision/types.js';
+import type { DecisionBrief, DecisionBlocker, EvidenceCoverage, ActionEligibility } from '../decision/types.js';
 import type { QueueItem, QueueItemStatus, PriorityClass, QueueEvent, QueueEventKind } from './types.js';
 // PRIORITY_WEIGHT available from './types.js' if needed at runtime
 import { migrateQueueSchema } from './queue-sql.js';
 import { nowISO } from '../../lib/ids.js';
+import {
+  isArrayOf,
+  isPlainObject,
+  isString,
+  isStringArray,
+  parseJson,
+} from '../../lib/json-parse.js';
+
+function isDecisionBlocker(v: unknown): v is DecisionBlocker {
+  return isPlainObject(v) && isString(v.code) && isString(v.severity) && isString(v.summary);
+}
+
+function isEvidenceCoverage(v: unknown): v is EvidenceCoverage {
+  return (
+    isPlainObject(v) &&
+    isString(v.fingerprint) &&
+    isStringArray(v.requiredArtifacts) &&
+    isStringArray(v.presentArtifacts) &&
+    isStringArray(v.missingArtifacts)
+  );
+}
+
+function isActionEligibility(v: unknown): v is ActionEligibility {
+  return (
+    isPlainObject(v) &&
+    isStringArray(v.allowedActions) &&
+    isString(v.recommendedAction) &&
+    isStringArray(v.rationale)
+  );
+}
 
 export class QueueStore {
   constructor(private readonly db: Database.Database) {}
@@ -63,13 +93,13 @@ export class QueueStore {
       createdAt: row.created_at as string,
       role: row.role as 'reviewer' | 'approver',
       summary: row.summary as string,
-      deltaSummary: JSON.parse(row.delta_summary_json as string),
-      blockers: JSON.parse(row.blockers_json as string),
-      evidenceCoverage: JSON.parse(row.evidence_coverage_json as string),
-      eligibility: JSON.parse(row.eligibility_json as string),
-      risks: JSON.parse(row.risks_json as string),
-      openLoops: JSON.parse(row.open_loops_json as string),
-      decisionRefs: JSON.parse(row.decision_refs_json as string),
+      deltaSummary: parseJson(row.delta_summary_json as string, isStringArray, 'decision_briefs.delta_summary_json'),
+      blockers: parseJson(row.blockers_json as string, isArrayOf(isDecisionBlocker), 'decision_briefs.blockers_json'),
+      evidenceCoverage: parseJson(row.evidence_coverage_json as string, isEvidenceCoverage, 'decision_briefs.evidence_coverage_json'),
+      eligibility: parseJson(row.eligibility_json as string, isActionEligibility, 'decision_briefs.eligibility_json'),
+      risks: parseJson(row.risks_json as string, isStringArray, 'decision_briefs.risks_json'),
+      openLoops: parseJson(row.open_loops_json as string, isStringArray, 'decision_briefs.open_loops_json'),
+      decisionRefs: parseJson(row.decision_refs_json as string, isStringArray, 'decision_briefs.decision_refs_json'),
     };
   }
 

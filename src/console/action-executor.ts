@@ -220,10 +220,7 @@ export function executeActionWithDb(
     return failResult(action, targetId, 'No active run found');
   }
 
-  // For actions that need a runModel, use the real one or a dummy
-  const avail = runModel
-    ? computeActionAvailability(action, targetId, runModel, hookFeed)
-    : computeActionAvailability(action, targetId, null as unknown as Parameters<typeof computeActionAvailability>[2], hookFeed);
+  const avail = computeActionAvailability(action, targetId, runModel, hookFeed);
 
   if (!avail.available) {
     return failResult(action, targetId, avail.reason, avail.preconditions);

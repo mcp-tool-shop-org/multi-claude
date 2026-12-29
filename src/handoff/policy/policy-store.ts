@@ -6,6 +6,7 @@
 
 import type Database from 'better-sqlite3';
 import { migratePolicySchema } from './policy-sql.js';
+import { isPlainObject, parseJson } from '../../lib/json-parse.js';
 import type {
   PolicySet,
   PolicyStatus,
@@ -13,6 +14,10 @@ import type {
   PolicyEvent,
   PolicyEventKind,
 } from './types.js';
+
+function isPolicyContent(v: unknown): v is PolicyContent {
+  return isPlainObject(v) && isPlainObject(v.laneCaps) && typeof v.leaseDurationMs === 'number';
+}
 
 export class PolicyStore {
   constructor(private db: Database.Database) {}
@@ -137,7 +142,7 @@ function mapPolicyRow(r: PolicyRow): PolicySet {
   return {
     policySetId: r.policy_set_id, policyVersion: r.policy_version,
     status: r.status as PolicyStatus, scope: r.scope,
-    content: JSON.parse(r.content) as PolicyContent,
+    content: parseJson(r.content, isPolicyContent, 'policy_sets.content'),
     contentHash: r.content_hash,
     reason: r.reason, createdBy: r.created_by, createdAt: r.created_at,
     activatedAt: r.activated_at, supersededAt: r.superseded_at,

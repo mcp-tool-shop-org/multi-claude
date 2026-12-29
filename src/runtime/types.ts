@@ -17,6 +17,12 @@ export interface WorkerConfig {
 
   /** Declared verification commands allowlisted for verifier roles */
   allowedVerificationCommands?: string[];
+
+  /** Optional injected SDK query function for deterministic unit testing */
+  queryFn?: (params: {
+    prompt: string;
+    options: Record<string, unknown>;
+  }) => AsyncIterable<Record<string, unknown>>;
 }
 
 /** Normalized session exit status */

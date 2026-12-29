@@ -12,9 +12,10 @@
       "calledBy": [
         "control-plane-monitor"
       ],
-      "doors": 2,
+      "doors": 3,
       "importedBy": [
-        "bin"
+        "bin",
+        "control-plane-monitor"
       ],
       "importedByTests": [
         "test"
@@ -30,51 +31,103 @@
       "kind": "part",
       "name": "bin",
       "partLabel": "bin"
+    },
+    {
+      "doors": 2,
+      "importedBy": [],
+      "importedByTests": [],
+      "kind": "part",
+      "name": "site",
+      "partLabel": "the site"
     }
   ],
   "changes": {
     "fileCounts": {
-      "added": 5,
+      "added": 15,
       "assigned": 0,
-      "changed": 45,
+      "changed": 113,
       "moved": 0,
-      "parts": 4,
+      "parts": 7,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
-        "kind": "door",
-        "sentence": "CI now also runs test/fuzz/.",
+        "kind": "import-added",
+        "sentence": "control-plane-monitor now imports src.",
         "subjects": [
-          ".github/workflows/ci.yml",
-          "test/fuzz/"
+          "control-plane-monitor",
+          "src"
         ]
       },
       {
         "kind": "door",
-        "sentence": "CI now also checks test/.",
+        "sentence": "CI's push trigger now also names `eslint.config.js`, `main` and `site/**` and no longer names `site/astro.config.mjs`, `site/package-lock.json` and `site/package.json`.",
         "subjects": [
-          ".github/workflows/ci.yml",
-          "test/"
+          ".github/workflows/ci.yml"
         ]
       },
       {
         "kind": "door",
-        "sentence": "OpenSSF Scorecard (.github/workflows/scorecard.yml) is a new door. It starts on a `branch_protection_rule` event; on a schedule (`41 22 * * 5`), Friday at 22:41 UTC; or by hand. It runs no file this map can see.",
+        "sentence": "CI now also runs apps/control-plane-monitor/src/, apps/control-plane-monitor/vite.config.ts, site/astro.config.mjs and 5 more.",
         "subjects": [
-          ".github/workflows/scorecard.yml"
+          ".github/workflows/ci.yml",
+          "apps/control-plane-monitor/src/",
+          "apps/control-plane-monitor/vite.config.ts",
+          "site/astro.config.mjs",
+          "site/src/",
+          "test/lib/",
+          "test/monitor-ui-a11y.test.ts",
+          "test/perf-and-async-regression.test.ts",
+          "test/site-a11y.test.ts"
         ]
+      },
+      {
+        "kind": "door",
+        "sentence": "@mcptoolshop/multi-claude (package.json) is a new package. It loads src/index.ts.",
+        "subjects": [
+          "package.json",
+          "src/index.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": ".github/dependabot.yml is now read by test/site-a11y.test.ts.",
+        "subjects": [
+          ".github/dependabot.yml",
+          "test/site-a11y.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": ".github/workflows/ci.yml is now read by test/site-a11y.test.ts.",
+        "subjects": [
+          ".github/workflows/ci.yml",
+          "test/site-a11y.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": ".github/workflows/pages.yml is now read by test/site-a11y.test.ts.",
+        "subjects": [
+          ".github/workflows/pages.yml",
+          "test/site-a11y.test.ts"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "And 6 more new writers and readers of places.",
+        "subjects": []
       },
       {
         "kind": "counts",
-        "sentence": "5 files added and 45 changed content, across 4 parts.",
+        "sentence": "15 files added and 113 changed content, across 7 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "4a92b8d5b426fa20339bb6eb4b41020969035604",
-      "generatedAt": "2026-12-05T18:47:49.893Z"
+      "commit": "88b5a72cd05e5b5f8cfc994c9afb0e652460250e",
+      "generatedAt": "2026-12-08T15:40:02.735Z"
     },
     "unchanged": false
   },
@@ -83,9 +136,9 @@
     "Window: 180 days; a pair counts from 3 shared commits, since the window holds fewer than 30 qualifying commits."
   ],
   "changesTogetherWithTests": 0,
-  "commit": "88b5a72cd05e5b5f8cfc994c9afb0e652460250e",
+  "commit": "d696e7ce3840cdd5dfee5ca8a41113f288909dcd",
   "defaultBranch": "main",
-  "derived": "11 parts, mostly TypeScript (329 files), JavaScript (4), CSS (3), Astro (1) and HTML (1). Work enters through 4 doors; the busiest is CI, which reaches 3 parts. It deploys a site to GitHub Pages. People run multi-claude.",
+  "derived": "11 parts, mostly TypeScript (344 files), JavaScript (4), CSS (3), Astro (1) and HTML (1). Work enters through 5 doors; the busiest is CI, which reaches 5 parts. It deploys a site to GitHub Pages. People run multi-claude.",
   "doors": [
     {
       "builds": [
@@ -109,17 +162,31 @@
           "files": 1
         },
         {
+          "boundary": "control-plane-monitor",
+          "depth": 0,
+          "files": 31
+        },
+        {
+          "boundary": "site",
+          "depth": 0,
+          "files": 5
+        },
+        {
           "boundary": "src",
           "depth": 0,
-          "files": 225
+          "files": 227
         },
         {
           "boundary": "test",
           "depth": 0,
-          "files": 73
+          "files": 83
         }
       ],
       "runs": [
+        "apps/control-plane-monitor/src/",
+        "apps/control-plane-monitor/vite.config.ts",
+        "site/astro.config.mjs",
+        "site/src/",
         "test/claim.test.ts",
         "test/commands/",
         "test/console/",
@@ -149,12 +216,16 @@
         "test/handoff/store.test.ts",
         "test/handoff/supervisor-loop.test.ts",
         "test/hooks/",
+        "test/lib/",
         "test/lifecycle.test.ts",
+        "test/monitor-ui-a11y.test.ts",
         "test/monitor/",
+        "test/perf-and-async-regression.test.ts",
         "test/planner/",
         "test/retry-recovery.test.ts",
         "test/runtime/",
         "test/schema/",
+        "test/site-a11y.test.ts",
         "test/submit.test.ts",
         "test/transitions.test.ts",
         "test/trials/trial-a.test.ts",
@@ -164,15 +235,15 @@
         "test/types/",
         "test/verify.test.ts"
       ],
-      "runsCount": 43,
-      "runsMore": 54,
+      "runsCount": 51,
+      "runsMore": 82,
       "sends": [
         "uploads coverage to Codecov"
       ],
       "stages": [],
       "triggers": [
         "on a pull request",
-        "on a push touching 13 paths",
+        "on a push to main touching 12 paths",
         "or by hand"
       ]
     },
@@ -252,7 +323,7 @@
         {
           "boundary": "src",
           "depth": 1,
-          "files": 208
+          "files": 226
         }
       ],
       "runs": [
@@ -262,8 +333,34 @@
       "runsMore": 0,
       "sends": [],
       "stages": [],
+      "triggers": []
+    },
+    {
+      "checks": [],
+      "checksCount": 0,
+      "checksMore": 0,
+      "file": "package.json",
+      "id": "package.json#@mcptoolshop/multi-claude",
+      "kind": "package",
+      "landings": [],
+      "name": "@mcptoolshop/multi-claude",
+      "pushes": false,
+      "reach": [
+        {
+          "boundary": "src",
+          "depth": 0,
+          "files": 149
+        }
+      ],
+      "runs": [
+        "src/index.ts"
+      ],
+      "runsCount": 1,
+      "runsMore": 0,
+      "sends": [],
+      "stages": [],
       "triggers": [],
-      "untracked": ".multi-claude/workers/, which is not tracked"
+      "unpublished": true
     }
   ],
   "duplicates": [],
@@ -286,11 +383,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-08T15:40:02.735Z",
+  "generatedAt": "2026-12-29T22:26:20.626Z",
   "limits": [
-    "3 writes and 5 reads use paths built at run time and are not named here.",
-    "3 writes go to places this repository does not track, so they are not listed as generated.",
-    "3 writes and 133 reads go to a path their caller passes, not to this repository.",
+    "4 writes and 13 reads use paths built at run time and are not named here.",
+    "9 writes and 164 reads go to a path their caller passes, not to this repository.",
+    "2 reads go to the directory the command is run in, not to this repository.",
     "1 command is built at run time and not followed.",
     "control-plane-monitor calls src over HTTP at 6 routes, a link no import shows: the map draws it, and no door's reach follows it.",
     "Statistics confidence is low: fewer than 30 qualifying commits in the window, and fewer than 25 source files reach 10 revisions."
@@ -320,14 +417,14 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 75,
+  "testFiles": 85,
   "testedBy": {
     "bin": 0,
     "control-plane-monitor": 0,
-    "src": 73
+    "src": 81
   },
   "testedCodeParts": 3,
-  "unnamedWrites": 3,
+  "unnamedWrites": 4,
   "unread": [
     {
       "place": ".multi-claude/drill/drill-report.json",

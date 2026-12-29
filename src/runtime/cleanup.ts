@@ -98,14 +98,14 @@ export function cleanupWorkerArtifacts(
     // Success: clean up worktree and branch using argument-array execFileSync (no shell)
     if (existsSync(worktreePath)) {
       try {
-        execFileSync('git', ['worktree', 'remove', '--force', worktreePath], {
+        execFileSync('git', ['worktree', 'remove', '--force', '--', worktreePath], {
           cwd: repoRoot,
           stdio: 'pipe',
         });
       } catch { /* ignore */ }
     }
     try {
-      execFileSync('git', ['branch', '-D', branchName], {
+      execFileSync('git', ['branch', '-D', '--', branchName], {
         cwd: repoRoot,
         stdio: 'pipe',
       });
@@ -140,13 +140,13 @@ export async function cleanupWorkerArtifactsAsync(
     await runGitSerialized(repoRoot, async () => {
       if (existsSync(worktreePath)) {
         try {
-          await execFileAsync('git', ['worktree', 'remove', '--force', worktreePath], {
+          await execFileAsync('git', ['worktree', 'remove', '--force', '--', worktreePath], {
             cwd: repoRoot,
           });
         } catch { /* ignore */ }
       }
       try {
-        await execFileAsync('git', ['branch', '-D', branchName], {
+        await execFileAsync('git', ['branch', '-D', '--', branchName], {
           cwd: repoRoot,
         });
       } catch { /* ignore */ }

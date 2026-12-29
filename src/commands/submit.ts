@@ -1,12 +1,24 @@
 import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
+import type Database from 'better-sqlite3';
 import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { generateId, nowISO } from '../lib/ids.js';
 import type { McfResult } from '../types/common.js';
 import { minimatch, normalizeRepoPath } from '../lib/glob.js';
-import { getActualDiff } from '../runtime/reconcile.js';
+import { isStringArray, parseJsonSafe } from '../lib/json-parse.js';
+import {
+  getActualDiff,
+  isIgnoredBuildArtifact,
+  validateBaseCommitRef,
+  type ActualDiff,
+} from '../runtime/reconcile.js';
 import { validateArtifactManifest, validateWriteback } from '../schema/submission.js';
+
+export interface RunSubmitOptions {
+  precomputedDiff?: ActualDiff;
+  db?: Database.Database;
+}
 
 export interface SubmitResult {
   submission_id: string;
@@ -37,8 +49,10 @@ export function runSubmit(
   blockers?: string[],
   worktreePath?: string,
   baseCommit?: string,
+  options?: RunSubmitOptions,
 ): McfResult<SubmitResult> {
-  const db = openDb(dbPath);
+  const ownsDb = !options?.db;
+  const db = options?.db ?? openDb(dbPath);
   try {
     // 1. Verify packet is in_progress
     const packet = db.prepare(`
@@ -83,8 +97,16 @@ export function runSubmit(
     }
 
     // 6. Check file scope — all declared files (and actual worktree diff if provided) must be within allowed_files
-    const allowedGlobs = JSON.parse(packet.allowed_files) as string[];
-    const forbiddenGlobs = JSON.parse(packet.forbidden_files) as string[];
+    const allowedParsed = parseJsonSafe(packet.allowed_files, isStringArray, 'packets.allowed_files');
+    if (!allowedParsed.ok) {
+      return mcfError('multi-claude submit', ERR.DB_ERROR, allowedParsed.error, { packet_id: packetId });
+    }
+    const forbiddenParsed = parseJsonSafe(packet.forbidden_files, isStringArray, 'packets.forbidden_files');
+    if (!forbiddenParsed.ok) {
+      return mcfError('multi-claude submit', ERR.DB_ERROR, forbiddenParsed.error, { packet_id: packetId });
+    }
+    const allowedGlobs = allowedParsed.value;
+    const forbiddenGlobs = forbiddenParsed.value;
 
     const allFiles = [...manifest.files_created, ...manifest.files_modified, ...manifest.files_deleted];
 
@@ -100,10 +122,25 @@ export function runSubmit(
 
     // Optional worktree diff reconciliation — catches undeclared, out-of-scope, or hidden committed edits
     let filesToValidate = [...normalizedDeclared];
-    if (worktreePath) {
-      const actual = getActualDiff(worktreePath, baseCommit);
+    if (worktreePath || options?.precomputedDiff) {
+      let actual: ActualDiff;
+      try {
+        if (options?.precomputedDiff) {
+          if (baseCommit !== undefined) validateBaseCommitRef(baseCommit);
+          actual = options.precomputedDiff;
+        } else {
+          actual = getActualDiff(worktreePath!, baseCommit);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return mcfError('multi-claude submit', ERR.WORKTREE_FAILED, `Worktree diff reconciliation failed: ${msg}`, {
+          packet_id: packetId,
+          worktree_path: worktreePath,
+          base_commit: baseCommit,
+        });
+      }
+
       const actualAll = [...actual.created, ...actual.modified, ...actual.deleted];
-      const ignoredPatterns = ['node_modules/', 'dist/', 'target/', '.tsbuildinfo', 'pnpm-lock.yaml', 'Cargo.lock', '.multi-claude/'];
       const actualNormalized: string[] = [];
 
       for (const raw of actualAll) {
@@ -115,7 +152,7 @@ export function runSubmit(
         if (isForbidden) {
           return mcfError('multi-claude submit', ERR.FORBIDDEN_FILE_TOUCHED, `Worktree file '${norm}' matches forbidden pattern`, { file: norm });
         }
-        if (!ignoredPatterns.some(p => norm.includes(p))) {
+        if (!isIgnoredBuildArtifact(norm)) {
           actualNormalized.push(norm);
         }
       }
@@ -211,7 +248,7 @@ export function runSubmit(
       transitions: [{ entity_type: 'packet', entity_id: packetId, from_state: 'in_progress', to_state: 'submitted' }],
     };
   } finally {
-    db.close();
+    if (ownsDb) db.close();
   }
 }
 

@@ -13,6 +13,8 @@ import type {
   HandoffId,
   PacketVersion,
   HandoffPacketStatus,
+  HandoffScope,
+  HandoffInstructionLayer,
 } from '../schema/packet.js';
 import type { HandoffArtifactRecord } from '../schema/artifact.js';
 import type { RenderEventRecord, HandoffUseRecord } from '../schema/render.js';
@@ -26,6 +28,27 @@ import type {
 } from '../schema/version.js';
 import { migrateHandoffSchema } from './handoff-sql.js';
 import { nowISO } from '../../lib/ids.js';
+import {
+  isPlainObject,
+  isString,
+  isStringArray,
+  isUnknownArray,
+  parseJson,
+  parseJsonSafe,
+} from '../../lib/json-parse.js';
+
+function isHandoffScope(v: unknown): v is HandoffScope {
+  return isPlainObject(v) && isString(v.projectId) && isString(v.runId);
+}
+
+function isHandoffInstructions(v: unknown): v is HandoffInstructionLayer {
+  return (
+    isPlainObject(v) &&
+    isStringArray(v.authoritative) &&
+    isStringArray(v.constraints) &&
+    isStringArray(v.prohibitions)
+  );
+}
 
 export class HandoffStore {
   constructor(private readonly db: Database.Database) {}
@@ -93,6 +116,28 @@ export class HandoffStore {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
+  }
+
+  /**
+   * Find the most recent handoff ID for a given sourcePacketId within a project.
+   */
+  findHandoffBySourcePacket(sourcePacketId: string, projectId: string): HandoffId | null {
+    const rows = this.db.prepare(
+      `SELECT hp.handoff_id, hpv.scope_json
+       FROM handoff_packets hp
+       JOIN handoff_packet_versions hpv ON hpv.handoff_id = hp.handoff_id
+       WHERE hp.project_id = ?
+       ORDER BY hp.created_at DESC, hpv.packet_version DESC`,
+    ).all(projectId) as Array<{ handoff_id: string; scope_json: string }>;
+
+    for (const row of rows) {
+      const parsed = parseJsonSafe(row.scope_json, isPlainObject, 'handoff_packet_versions.scope_json');
+      if (parsed.ok && parsed.value.sourcePacketId === sourcePacketId) {
+        return row.handoff_id;
+      }
+    }
+
+    return null;
   }
 
   updatePacketStatus(handoffId: HandoffId, status: HandoffPacketStatus): void {
@@ -207,13 +252,13 @@ export class HandoffStore {
       packetVersion: row.packetVersion,
       createdAt: row.createdAt,
       derivedFromRunId: record.runId,
-      scope: JSON.parse(row.scopeJson),
+      scope: parseJson(row.scopeJson, isHandoffScope, 'handoff_packet_versions.scope_json'),
       summary: row.summary,
-      instructions: JSON.parse(row.instructionsJson),
-      decisions: JSON.parse(row.decisionsJson),
-      rejected: JSON.parse(row.rejectedJson),
-      openLoops: JSON.parse(row.openLoopsJson),
-      artifacts: JSON.parse(row.artifactsJson),
+      instructions: parseJson(row.instructionsJson, isHandoffInstructions, 'handoff_packet_versions.instructions_json'),
+      decisions: parseJson(row.decisionsJson, isUnknownArray, 'handoff_packet_versions.decisions_json') as HandoffPacket['decisions'],
+      rejected: parseJson(row.rejectedJson, isUnknownArray, 'handoff_packet_versions.rejected_json') as HandoffPacket['rejected'],
+      openLoops: parseJson(row.openLoopsJson, isUnknownArray, 'handoff_packet_versions.open_loops_json') as HandoffPacket['openLoops'],
+      artifacts: parseJson(row.artifactsJson, isUnknownArray, 'handoff_packet_versions.artifacts_json') as HandoffPacket['artifacts'],
       contentHash: row.contentHash,
     };
   }

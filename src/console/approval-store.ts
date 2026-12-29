@@ -11,11 +11,26 @@
 import type Database from 'better-sqlite3';
 import { openDb } from '../db/connection.js';
 import { generateId, nowISO } from '../lib/ids.js';
+import { isNumber, isPlainObject, isString, parseJson } from '../lib/json-parse.js';
 import type {
   ApprovalRecord,
   ApprovalBinding,
   ApprovalStatus,
 } from '../types/approval.js';
+
+function isApprovalBinding(v: unknown): v is ApprovalBinding {
+  return (
+    isPlainObject(v) &&
+    isString(v.runId) &&
+    isString(v.handoffFingerprint) &&
+    isString(v.outcomeStatus) &&
+    isString(v.verdict) &&
+    isNumber(v.resolvedCount) &&
+    isNumber(v.failedCount) &&
+    isNumber(v.unresolvedCount) &&
+    isString(v.boundAt)
+  );
+}
 
 // ── Table bootstrap ─────────────────────────────────────────────────
 
@@ -71,7 +86,7 @@ function rowToRecord(row: ApprovalRow): ApprovalRecord {
     status: row.status as ApprovalStatus,
     approver: row.approver,
     reason: row.reason,
-    binding: JSON.parse(row.binding_json) as ApprovalBinding,
+    binding: parseJson(row.binding_json, isApprovalBinding, 'run_approvals.binding_json'),
     decidedAt: row.decided_at,
     invalidatedAt: row.invalidated_at,
     invalidationReason: row.invalidation_reason,

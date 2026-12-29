@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
+import { isStringArray, isUnknownArray, parseJsonOrDefault } from '../lib/json-parse.js';
 import { generateId, nowISO } from '../lib/ids.js';
 import { isPacketTerminal } from '../lib/transitions.js';
 import { checkRoleConflict } from '../lib/conflicts.js';
@@ -143,14 +144,12 @@ export function runClaim(
 
       let verificationSteps: unknown[] = [];
       if (profile) {
-        try { verificationSteps = JSON.parse(profile.steps) as unknown[]; } catch { /* empty */ }
+        verificationSteps = parseJsonOrDefault(profile.steps, isUnknownArray, []);
       }
       // Merge packet-level overrides if any
       if (packet.verification_overrides) {
-        try {
-          const overrides = JSON.parse(packet.verification_overrides) as unknown[];
-          verificationSteps = [...verificationSteps, ...overrides];
-        } catch { /* empty */ }
+        const overrides = parseJsonOrDefault(packet.verification_overrides, isUnknownArray, []);
+        verificationSteps = [...verificationSteps, ...overrides];
       }
 
       return {
@@ -165,8 +164,8 @@ export function runClaim(
           role: packet.role,
           playbook_id: packet.playbook_id,
           goal: packet.goal,
-          allowed_files: JSON.parse(packet.allowed_files) as string[],
-          forbidden_files: JSON.parse(packet.forbidden_files) as string[],
+          allowed_files: parseJsonOrDefault(packet.allowed_files, isStringArray, []),
+          forbidden_files: parseJsonOrDefault(packet.forbidden_files, isStringArray, []),
           verification_steps: verificationSteps,
           contract_delta_policy: packet.contract_delta_policy,
         },
