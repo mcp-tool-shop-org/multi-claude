@@ -75,6 +75,19 @@ export class SupervisorStore {
   }
 
   /**
+   * Get all claims (historical and active) for a specific queue item.
+   */
+  getClaimsByQueueItem(queueItemId: string): SupervisorClaim[] {
+    const rows = this.db.prepare(
+      `SELECT * FROM supervisor_claims
+       WHERE queue_item_id = ?
+       ORDER BY claimed_at DESC`
+    ).all(queueItemId) as Record<string, unknown>[];
+
+    return rows.map(r => this.rowToClaim(r));
+  }
+
+  /**
    * List claims, optionally filtered.
    */
   listClaims(opts?: {
@@ -178,6 +191,13 @@ export class SupervisorStore {
     const rows = this.db.prepare(
       `SELECT * FROM supervisor_events WHERE queue_item_id = ? ORDER BY created_at ASC`
     ).all(queueItemId) as Record<string, unknown>[];
+    return rows.map(r => this.rowToEvent(r));
+  }
+
+  getRecentEvents(limit: number): SupervisorEvent[] {
+    const rows = this.db.prepare(
+      `SELECT * FROM supervisor_events ORDER BY created_at DESC, event_id DESC LIMIT ?`
+    ).all(limit) as Record<string, unknown>[];
     return rows.map(r => this.rowToEvent(r));
   }
 

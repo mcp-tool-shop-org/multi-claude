@@ -7,13 +7,55 @@
  * Writes to: run_scores, packet_scores, role_contributions, score_events
  */
 
+import type Database from 'better-sqlite3';
 import { openDb } from '../db/connection.js';
 import { nowISO } from '../lib/ids.js';
 // Metric registry available for future detailed scoring
 // import { METRIC_REGISTRY } from './metrics.js';
 import { MATURATION, PACKET_CLASS_BUDGETS, type RunScore, type PacketFitness, type Penalty, type PacketClass } from './types.js';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+let cachedFitnessSchemaSql: string | null | undefined;
+const initializedFitnessDbs = new WeakSet<Database.Database>();
+
+function loadFitnessSchemaSql(): string | null {
+  if (cachedFitnessSchemaSql !== undefined) return cachedFitnessSchemaSql;
+  const candidates = [
+    join(__dirname, 'schema.sql'),
+    join(__dirname, '..', '..', '..', 'src', 'fitness', 'schema.sql'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      cachedFitnessSchemaSql = readFileSync(candidate, 'utf-8');
+      return cachedFitnessSchemaSql;
+    } catch {
+      // Try next candidate
+    }
+  }
+  cachedFitnessSchemaSql = null;
+  return null;
+}
+
+function ensureFitnessSchema(db: Database.Database): void {
+  if (initializedFitnessDbs.has(db)) return;
+  const exists = db.prepare(
+    `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run_scores'`,
+  ).get();
+  if (!exists) {
+    const sql = loadFitnessSchemaSql();
+    if (sql) {
+      try {
+        db.exec(sql);
+      } catch {
+        // Tables may already exist
+      }
+    }
+  }
+  initializedFitnessDbs.add(db);
+}
 
 // ─── Duration scoring ───────────────────────────────────────────
 
@@ -81,14 +123,7 @@ export function scoreRun(dbPath: string, runId: string, featureId: string): RunS
   const db = openDb(dbPath);
 
   try {
-    // Ensure fitness tables exist
-    const schemaPath = join(import.meta.dirname, 'schema.sql');
-    try {
-      const sql = readFileSync(schemaPath, 'utf-8');
-      db.exec(sql);
-    } catch {
-      // Tables may already exist
-    }
+    ensureFitnessSchema(db);
 
     // Get all packets for this feature
     const packets = db.prepare(`

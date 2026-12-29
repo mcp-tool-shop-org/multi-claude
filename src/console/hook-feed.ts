@@ -78,7 +78,12 @@ interface RawRow {
 
 function ensureTable(dbPath: string) {
   const db = openDb(dbPath);
-  db.exec(HOOK_DECISIONS_DDL);
+  const exists = db.prepare(
+    `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hook_decisions'`,
+  ).get();
+  if (!exists) {
+    db.exec(HOOK_DECISIONS_DDL);
+  }
   return db;
 }
 

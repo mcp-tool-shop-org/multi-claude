@@ -45,7 +45,8 @@
     "@anthropic-ai/claude-agent-sdk": "^0.2.79",
     "better-sqlite3": "^11.7.0",
     "commander": "^13.0.0",
-    "express": "^5.2.1"
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.7.6"
   },
   "engines": {
     "node": ">=20"

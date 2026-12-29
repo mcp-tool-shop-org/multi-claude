@@ -128,12 +128,12 @@ describe('Starlight site WCAG 2.2 AA theme & dependency hygiene', () => {
     });
   });
 
-  it('enforces site and monitor dependency audits in CI while preserving Node 20/22 matrix', () => {
+  it('enforces root, site, and monitor dependency audits in CI while preserving Node 20/22 matrix', () => {
     const ci = readRepoFile('.github/workflows/ci.yml');
     expect(ci).toContain('node-version: [20, 22]');
+    expect(ci).toContain('npm audit --audit-level=moderate');
     expect(ci).toContain('npm --prefix site audit --audit-level=moderate');
     expect(ci).toContain('npm --prefix apps/control-plane-monitor audit --audit-level=moderate');
-    expect(ci).not.toMatch(/^\s*run:\s*npm audit\b/m);
   });
 
   it('configures grouped weekly Dependabot updates across all 4 ecosystems', () => {

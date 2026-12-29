@@ -6,10 +6,15 @@
 
 import type { OutcomeStore } from '../outcome/outcome-store.js';
 import type { RoutingStore } from '../routing/routing-store.js';
-import type { RoutingLane } from '../routing/types.js';
+import type { Route, RoutingLane } from '../routing/types.js';
 import { ALL_LANES } from '../routing/types.js';
-import type { ResolutionTerminal, ResolutionQuality } from '../outcome/types.js';
+import type { Outcome, ResolutionTerminal, ResolutionQuality } from '../outcome/types.js';
 import type { LaneFitness } from './types.js';
+
+export interface LaneFitnessCache {
+  outcomes?: Outcome[];
+  activeRoutes?: Map<string, Route>;
+}
 
 const RESOLUTION_TERMINALS: ResolutionTerminal[] = [
   'approved', 'rejected', 'recovered', 'abandoned', 'expired', 'invalidated', 'superseded',
@@ -19,26 +24,11 @@ const RESOLUTION_QUALITIES: ResolutionQuality[] = [
   'clean', 'churn_heavy', 'recovery_heavy', 'intervention_assisted', 'policy_blocked',
 ];
 
-/**
- * Derive fitness for a single lane.
- */
-export function deriveLaneFitness(
-  outcomeStore: OutcomeStore,
-  routingStore: RoutingStore,
+function computeLaneFitnessFromOutcomes(
   lane: RoutingLane,
-  policySetId: string | null = null,
+  policySetId: string | null,
+  laneOutcomes: Outcome[],
 ): LaneFitness {
-  // Get all outcomes, optionally filtered by policy
-  const allOutcomes = outcomeStore.listOutcomes(
-    policySetId ? { policySetId } : undefined,
-  );
-
-  // Filter to outcomes that were routed through this lane
-  const laneOutcomes = allOutcomes.filter(o => {
-    const route = routingStore.getActiveRoute(o.queueItemId);
-    return route?.lane === lane;
-  });
-
   const closed = laneOutcomes.filter(o => o.status === 'closed');
 
   const resolutionCounts = Object.fromEntries(
@@ -90,14 +80,57 @@ export function deriveLaneFitness(
 }
 
 /**
- * Derive fitness for all lanes.
+ * Derive fitness for a single lane.
+ */
+export function deriveLaneFitness(
+  outcomeStore: OutcomeStore,
+  routingStore: RoutingStore,
+  lane: RoutingLane,
+  policySetId: string | null = null,
+  cache?: LaneFitnessCache,
+): LaneFitness {
+  // Get all outcomes, optionally filtered by policy
+  const allOutcomes = cache?.outcomes ?? outcomeStore.listOutcomes(
+    policySetId ? { policySetId } : undefined,
+  );
+
+  // Resolve active routes in one batch instead of per-outcome queries
+  const activeRoutes = cache?.activeRoutes
+    ?? routingStore.getActiveRoutesBatch(allOutcomes.map(o => o.queueItemId));
+
+  // Filter to outcomes that were routed through this lane
+  const laneOutcomes = allOutcomes.filter(o => activeRoutes.get(o.queueItemId)?.lane === lane);
+
+  return computeLaneFitnessFromOutcomes(lane, policySetId, laneOutcomes);
+}
+
+/**
+ * Derive fitness for all lanes in a single outcome load + single batched route lookup.
  */
 export function deriveAllLaneFitness(
   outcomeStore: OutcomeStore,
   routingStore: RoutingStore,
   policySetId: string | null = null,
+  cache?: LaneFitnessCache,
 ): LaneFitness[] {
+  const allOutcomes = cache?.outcomes ?? outcomeStore.listOutcomes(
+    policySetId ? { policySetId } : undefined,
+  );
+  const activeRoutes = cache?.activeRoutes
+    ?? routingStore.getActiveRoutesBatch(allOutcomes.map(o => o.queueItemId));
+
+  const byLane = new Map<RoutingLane, Outcome[]>();
+  for (const lane of ALL_LANES) {
+    byLane.set(lane, []);
+  }
+  for (const o of allOutcomes) {
+    const lane = activeRoutes.get(o.queueItemId)?.lane;
+    if (lane) {
+      byLane.get(lane)?.push(o);
+    }
+  }
+
   return ALL_LANES.map(lane =>
-    deriveLaneFitness(outcomeStore, routingStore, lane, policySetId),
+    computeLaneFitnessFromOutcomes(lane, policySetId, byLane.get(lane) ?? []),
   );
 }

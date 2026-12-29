@@ -215,6 +215,36 @@ export class QueueStore {
     }));
   }
 
+  /**
+   * Batch lookup of the latest event timestamp per queue item.
+   */
+  getLatestEventTimestamps(queueItemIds: string[], chunkSize: number = 500): Map<string, string> {
+    const result = new Map<string, string>();
+    if (queueItemIds.length === 0) return result;
+
+    const uniqueIds = [...new Set(queueItemIds)];
+    const safeChunk = Math.max(1, Math.min(500, Math.floor(chunkSize)));
+
+    for (let i = 0; i < uniqueIds.length; i += safeChunk) {
+      const chunk = uniqueIds.slice(i, i + safeChunk);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db.prepare(
+        `SELECT queue_item_id, MAX(created_at) AS last_at
+         FROM decision_queue_events
+         WHERE queue_item_id IN (${placeholders})
+         GROUP BY queue_item_id`
+      ).all(...chunk) as Array<{ queue_item_id: string; last_at: string }>;
+
+      for (const row of rows) {
+        if (row.last_at) {
+          result.set(row.queue_item_id, row.last_at);
+        }
+      }
+    }
+
+    return result;
+  }
+
   // ── Internal ───────────────────────────────────────────────────
 
   private rowToQueueItem(row: Record<string, unknown>): QueueItem {

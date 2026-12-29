@@ -143,10 +143,24 @@ export class FlowStore {
     );
   }
 
-  getEvents(opts?: { lane?: RoutingLane; kind?: FlowEventKind; limit?: number }): FlowEvent[] {
+  getEvents(opts?: {
+    lane?: RoutingLane;
+    kind?: FlowEventKind;
+    kinds?: FlowEventKind[];
+    queueItemId?: string;
+    limit?: number;
+  }): FlowEvent[] {
+    if (opts?.kinds && opts.kinds.length === 0) {
+      return [];
+    }
+
     let sql = 'SELECT * FROM flow_events WHERE 1=1';
     const params: unknown[] = [];
 
+    if (opts?.queueItemId) {
+      sql += ' AND queue_item_id = ?';
+      params.push(opts.queueItemId);
+    }
     if (opts?.lane) {
       sql += ' AND lane = ?';
       params.push(opts.lane);
@@ -154,6 +168,10 @@ export class FlowStore {
     if (opts?.kind) {
       sql += ' AND kind = ?';
       params.push(opts.kind);
+    }
+    if (opts?.kinds && opts.kinds.length > 0) {
+      sql += ` AND kind IN (${opts.kinds.map(() => '?').join(', ')})`;
+      params.push(...opts.kinds);
     }
     sql += ' ORDER BY rowid DESC';
     if (opts?.limit) {

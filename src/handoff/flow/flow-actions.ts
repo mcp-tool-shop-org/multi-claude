@@ -13,11 +13,13 @@
  */
 
 import type { QueueStore } from '../queue/queue-store.js';
+import type { QueueItem } from '../queue/types.js';
 import { TERMINAL_STATUSES } from '../queue/types.js';
 import type { RoutingStore } from '../routing/routing-store.js';
-import type { RoutingLane } from '../routing/types.js';
+import type { Route, RoutingLane } from '../routing/types.js';
 import { ALL_LANES } from '../routing/types.js';
 import type { SupervisorStore } from '../supervisor/supervisor-store.js';
+import type { SupervisorClaim } from '../supervisor/types.js';
 import type { FlowStore } from './flow-store.js';
 import type {
   AdmissionGranted,
@@ -25,8 +27,168 @@ import type {
   LaneCapState,
   FlowStatus,
 } from './types.js';
-import { DEFAULT_STARVATION_THRESHOLD_MS, DEFAULT_RECOVERY_THROTTLE } from './types.js';
+import { DEFAULT_WIP_CAP, DEFAULT_STARVATION_THRESHOLD_MS, DEFAULT_RECOVERY_THROTTLE } from './types.js';
 import { nowISO } from '../../lib/ids.js';
+
+// ── Precomputed batch state ─────────────────────────────────────────
+
+export interface PrecomputedFlowState {
+  now: string;
+  nowMs: number;
+  activeRoutes: Route[];
+  activeRoutesByLane: Map<RoutingLane, Route[]>;
+  activeClaimByItem: Map<string, SupervisorClaim>;
+  wipCapsByLane: Map<RoutingLane, number>;
+  overflowCountsByLane: Map<RoutingLane, number>;
+  queueItemsById?: Map<string, QueueItem>;
+}
+
+/**
+ * Load all flow-relevant state across lanes in a small constant number of queries.
+ */
+export function loadPrecomputedFlowState(
+  flowStore: FlowStore,
+  routingStore: RoutingStore,
+  supervisorStore: SupervisorStore,
+  queueStore?: QueueStore,
+  preloaded?: {
+    activeRoutes?: Route[];
+    activeClaims?: SupervisorClaim[];
+    queueItems?: QueueItem[];
+  },
+): PrecomputedFlowState {
+  const now = nowISO();
+  const nowMs = new Date(now).getTime();
+
+  const activeRoutes = preloaded?.activeRoutes ?? routingStore.listRoutes({ activeOnly: true });
+  const activeRoutesByLane = new Map<RoutingLane, Route[]>();
+  for (const lane of ALL_LANES) {
+    activeRoutesByLane.set(lane, []);
+  }
+  for (const route of activeRoutes) {
+    activeRoutesByLane.get(route.lane)?.push(route);
+  }
+
+  const claims = preloaded?.activeClaims ?? supervisorStore.listClaims({ activeOnly: true });
+  const activeClaimByItem = new Map<string, SupervisorClaim>();
+  for (const claim of claims) {
+    if (claim.status === 'active' && !activeClaimByItem.has(claim.queueItemId)) {
+      activeClaimByItem.set(claim.queueItemId, claim);
+    }
+  }
+
+  const wipCapsByLane = new Map<RoutingLane, number>();
+  for (const lane of ALL_LANES) {
+    wipCapsByLane.set(lane, DEFAULT_WIP_CAP);
+  }
+  for (const cap of flowStore.getAllCaps()) {
+    wipCapsByLane.set(cap.lane as RoutingLane, cap.wipCap);
+  }
+
+  const overflowCountsByLane = new Map<RoutingLane, number>();
+  for (const lane of ALL_LANES) {
+    overflowCountsByLane.set(lane, 0);
+  }
+  for (const row of flowStore.listOverflow()) {
+    const lane = row.lane as RoutingLane;
+    overflowCountsByLane.set(lane, (overflowCountsByLane.get(lane) ?? 0) + 1);
+  }
+
+  let queueItemsById: Map<string, QueueItem> | undefined;
+  if (preloaded?.queueItems) {
+    queueItemsById = new Map(preloaded.queueItems.map(item => [item.queueItemId, item]));
+  } else if (queueStore) {
+    queueItemsById = new Map(queueStore.listQueue().map(item => [item.queueItemId, item]));
+  }
+
+  return {
+    now,
+    nowMs,
+    activeRoutes,
+    activeRoutesByLane,
+    activeClaimByItem,
+    wipCapsByLane,
+    overflowCountsByLane,
+    queueItemsById,
+  };
+}
+
+/**
+ * Compute a lane's capacity state from preloaded bulk state (0 SQLite queries).
+ */
+export function computeLaneStateFromPrecomputed(
+  state: PrecomputedFlowState,
+  lane: RoutingLane,
+): LaneCapState {
+  const wipCap = state.wipCapsByLane.get(lane) ?? DEFAULT_WIP_CAP;
+  const routes = state.activeRoutesByLane.get(lane) ?? [];
+  let activeCount = 0;
+  let pendingCount = 0;
+
+  for (const route of routes) {
+    const claim = state.activeClaimByItem.get(route.queueItemId);
+    if (claim && claim.leaseExpiresAt > state.now) {
+      activeCount++;
+    } else {
+      pendingCount++;
+    }
+  }
+
+  const overflowCount = state.overflowCountsByLane.get(lane) ?? 0;
+  const starvedCount = 0;
+
+  let flowStatus: FlowStatus = 'open';
+  if (activeCount >= wipCap) {
+    flowStatus = overflowCount > 0 ? 'overflowing' : 'saturated';
+  }
+
+  return {
+    lane,
+    wipCap,
+    activeCount,
+    pendingCount,
+    overflowCount,
+    starvedCount,
+    flowStatus,
+    updatedAt: state.now,
+  };
+}
+
+/**
+ * Detect starved items from preloaded bulk state (0 SQLite queries).
+ */
+export function detectStarvationFromPrecomputed(
+  state: PrecomputedFlowState,
+  thresholdMs: number = DEFAULT_STARVATION_THRESHOLD_MS,
+  lane?: RoutingLane,
+): StarvedItem[] {
+  const itemsById = state.queueItemsById;
+  if (!itemsById) return [];
+
+  const routes = lane ? (state.activeRoutesByLane.get(lane) ?? []) : state.activeRoutes;
+  const starved: StarvedItem[] = [];
+
+  for (const route of routes) {
+    const item = itemsById.get(route.queueItemId);
+    if (!item || TERMINAL_STATUSES.has(item.status) || item.status === 'stale') continue;
+
+    const claim = state.activeClaimByItem.get(route.queueItemId);
+    if (claim && claim.leaseExpiresAt > state.now) continue;
+
+    const itemAge = state.nowMs - new Date(item.createdAt).getTime();
+    if (itemAge >= thresholdMs) {
+      starved.push({
+        queueItemId: route.queueItemId,
+        lane: route.lane,
+        ageMs: itemAge,
+        createdAt: item.createdAt,
+      });
+    }
+  }
+
+  starved.sort((a, b) => b.ageMs - a.ageMs);
+  return starved;
+}
 
 // ── Lane capacity computation ───────────────────────────────────────
 
@@ -43,11 +205,20 @@ export function countActiveInLane(
   lane: RoutingLane,
 ): number {
   const activeRoutes = routingStore.listRoutes({ lane, activeOnly: true });
-  const now = nowISO();
-  let count = 0;
+  if (activeRoutes.length === 0) return 0;
 
+  const now = nowISO();
+  const claims = supervisorStore.listClaims({ activeOnly: true });
+  const activeClaimByItem = new Map<string, SupervisorClaim>();
+  for (const claim of claims) {
+    if (claim.status === 'active' && !activeClaimByItem.has(claim.queueItemId)) {
+      activeClaimByItem.set(claim.queueItemId, claim);
+    }
+  }
+
+  let count = 0;
   for (const route of activeRoutes) {
-    const claim = supervisorStore.getActiveClaim(route.queueItemId);
+    const claim = activeClaimByItem.get(route.queueItemId);
     if (claim && claim.leaseExpiresAt > now) {
       count++;
     }
@@ -65,11 +236,20 @@ export function countPendingInLane(
   lane: RoutingLane,
 ): number {
   const activeRoutes = routingStore.listRoutes({ lane, activeOnly: true });
-  const now = nowISO();
-  let count = 0;
+  if (activeRoutes.length === 0) return 0;
 
+  const now = nowISO();
+  const claims = supervisorStore.listClaims({ activeOnly: true });
+  const activeClaimByItem = new Map<string, SupervisorClaim>();
+  for (const claim of claims) {
+    if (claim.status === 'active' && !activeClaimByItem.has(claim.queueItemId)) {
+      activeClaimByItem.set(claim.queueItemId, claim);
+    }
+  }
+
+  let count = 0;
   for (const route of activeRoutes) {
-    const claim = supervisorStore.getActiveClaim(route.queueItemId);
+    const claim = activeClaimByItem.get(route.queueItemId);
     // Pending = no active claim, or lease expired
     if (!claim || claim.leaseExpiresAt <= now) {
       count++;
@@ -89,8 +269,27 @@ export function computeLaneState(
   lane: RoutingLane,
 ): LaneCapState {
   const wipCap = flowStore.getWipCap(lane);
-  const activeCount = countActiveInLane(routingStore, supervisorStore, lane);
-  const pendingCount = countPendingInLane(routingStore, supervisorStore, lane);
+  const activeRoutes = routingStore.listRoutes({ lane, activeOnly: true });
+  const now = nowISO();
+  const claims = activeRoutes.length > 0 ? supervisorStore.listClaims({ activeOnly: true }) : [];
+  const activeClaimByItem = new Map<string, SupervisorClaim>();
+  for (const claim of claims) {
+    if (claim.status === 'active' && !activeClaimByItem.has(claim.queueItemId)) {
+      activeClaimByItem.set(claim.queueItemId, claim);
+    }
+  }
+
+  let activeCount = 0;
+  let pendingCount = 0;
+  for (const route of activeRoutes) {
+    const claim = activeClaimByItem.get(route.queueItemId);
+    if (claim && claim.leaseExpiresAt > now) {
+      activeCount++;
+    } else {
+      pendingCount++;
+    }
+  }
+
   const overflowCount = flowStore.countOverflow(lane);
   const starvedCount = 0; // computed separately by detectStarvation
 
@@ -107,21 +306,20 @@ export function computeLaneState(
     overflowCount,
     starvedCount,
     flowStatus,
-    updatedAt: nowISO(),
+    updatedAt: now,
   };
 }
 
 /**
- * Compute lane state for all lanes.
+ * Compute lane state for all lanes in a single batched pass.
  */
 export function computeAllLaneStates(
   flowStore: FlowStore,
   routingStore: RoutingStore,
   supervisorStore: SupervisorStore,
 ): LaneCapState[] {
-  return ALL_LANES.map(lane =>
-    computeLaneState(flowStore, routingStore, supervisorStore, lane),
-  );
+  const precomputed = loadPrecomputedFlowState(flowStore, routingStore, supervisorStore);
+  return ALL_LANES.map(lane => computeLaneStateFromPrecomputed(precomputed, lane));
 }
 
 // ── Admission control ───────────────────────────────────────────────
@@ -361,15 +559,27 @@ export function detectStarvation(
 ): StarvedItem[] {
   const now = new Date().getTime();
   const activeRoutes = routingStore.listRoutes({ activeOnly: true });
-  const starved: StarvedItem[] = [];
+  if (activeRoutes.length === 0) return [];
+
   const currentTime = nowISO();
+  const queueItems = queueStore.listQueue();
+  const queueItemById = new Map(queueItems.map(item => [item.queueItemId, item]));
+  const claims = supervisorStore.listClaims({ activeOnly: true });
+  const activeClaimByItem = new Map<string, SupervisorClaim>();
+  for (const claim of claims) {
+    if (claim.status === 'active' && !activeClaimByItem.has(claim.queueItemId)) {
+      activeClaimByItem.set(claim.queueItemId, claim);
+    }
+  }
+
+  const starved: StarvedItem[] = [];
 
   for (const route of activeRoutes) {
-    const item = queueStore.getQueueItem(route.queueItemId);
+    const item = queueItemById.get(route.queueItemId);
     if (!item || TERMINAL_STATUSES.has(item.status) || item.status === 'stale') continue;
 
     // Check if unclaimed or claim expired
-    const claim = supervisorStore.getActiveClaim(route.queueItemId);
+    const claim = activeClaimByItem.get(route.queueItemId);
     if (claim && claim.leaseExpiresAt > currentTime) continue; // actively being worked
 
     const itemAge = now - new Date(item.createdAt).getTime();

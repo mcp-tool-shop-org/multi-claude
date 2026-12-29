@@ -91,6 +91,9 @@ jobs:
           retention-days: 3
           overwrite: true
       - run: npm run build
+      - name: Audit root dependencies
+        if: matrix.node-version == 22
+        run: npm audit --audit-level=moderate
       - name: Audit site dependencies
         if: matrix.node-version == 22
         run: npm --prefix site audit --audit-level=moderate

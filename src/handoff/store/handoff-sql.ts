@@ -13,24 +13,42 @@ import type Database from 'better-sqlite3';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, 'migrations');
 
-export function migrateHandoffSchema(db: Database.Database): void {
+let cachedStatements: string[] | null = null;
+const migratedDbs = new WeakSet<Database.Database>();
+
+function loadMigrationStatements(): string[] {
+  if (cachedStatements) return cachedStatements;
+
   const files = readdirSync(MIGRATIONS_DIR)
     .filter(f => f.endsWith('.sql'))
     .sort();
 
-  db.transaction(() => {
-    for (const file of files) {
-      const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf-8');
-      const statements = sql
-        .split(';')
-        .map(s => s.trim())
-        .filter(s => s.length > 0 && !s.startsWith('--'));
+  const allStatements: string[] = [];
+  for (const file of files) {
+    const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf-8');
+    const statements = sql
+      .split(';')
+      .map(s => s.trim())
+      .filter(s => s.length > 0 && !s.startsWith('--'));
+    allStatements.push(...statements);
+  }
 
-      for (const stmt of statements) {
-        db.exec(stmt + ';');
-      }
+  cachedStatements = allStatements;
+  return allStatements;
+}
+
+export function migrateHandoffSchema(db: Database.Database): void {
+  if (migratedDbs.has(db)) return;
+
+  const statements = loadMigrationStatements();
+
+  db.transaction(() => {
+    for (const stmt of statements) {
+      db.exec(stmt + ';');
     }
   })();
+
+  migratedDbs.add(db);
 }
 
 export function handoffTableCount(db: Database.Database): number {

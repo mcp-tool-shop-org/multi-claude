@@ -58,6 +58,39 @@ export class OutcomeStore {
     return row ? mapOutcomeRow(row) : undefined;
   }
 
+  getOutcomesByQueueItems(queueItemIds: string[], chunkSize: number = 500): Map<string, Outcome> {
+    const result = new Map<string, Outcome>();
+    if (queueItemIds.length === 0) return result;
+
+    const uniqueIds = [...new Set(queueItemIds)];
+    const safeChunk = Math.max(1, Math.min(500, Math.floor(chunkSize)));
+
+    for (let i = 0; i < uniqueIds.length; i += safeChunk) {
+      const chunk = uniqueIds.slice(i, i + safeChunk);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db.prepare(
+        `SELECT * FROM outcomes WHERE queue_item_id IN (${placeholders})`,
+      ).all(...chunk) as OutcomeRow[];
+
+      for (const row of rows) {
+        if (!result.has(row.queue_item_id)) {
+          result.set(row.queue_item_id, mapOutcomeRow(row));
+        }
+      }
+    }
+
+    return result;
+  }
+
+  countOutcomes(status?: OutcomeStatus): number {
+    if (status) {
+      const row = this.db.prepare('SELECT COUNT(*) as cnt FROM outcomes WHERE status = ?').get(status) as { cnt: number };
+      return row.cnt;
+    }
+    const row = this.db.prepare('SELECT COUNT(*) as cnt FROM outcomes').get() as { cnt: number };
+    return row.cnt;
+  }
+
   getOutcomeByHandoff(handoffId: string): Outcome | undefined {
     const row = this.db.prepare(
       'SELECT * FROM outcomes WHERE handoff_id = ? ORDER BY opened_at DESC LIMIT 1',

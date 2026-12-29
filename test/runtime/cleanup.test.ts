@@ -3,7 +3,15 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { cleanupOnStop, cleanupOrphanWorktrees } from '../../src/runtime/cleanup.js';
+import {
+  cleanupOnStop,
+  cleanupOnStopAsync,
+  cleanupOrphanWorktrees,
+  cleanupWorkerArtifacts,
+  cleanupWorkerArtifactsAsync,
+  validateWorktreePacketId,
+} from '../../src/runtime/cleanup.js';
+import { cleanupWorktree } from '../../src/commands/auto.js';
 import { completeEnvelopeOnExit, createEnvelope } from '../../src/runtime/envelope.js';
 import { openDb } from '../../src/db/connection.js';
 
@@ -37,10 +45,8 @@ describe('cleanupOnStop', () => {
 
   it('failed stopReason preserves evidence and returns cleaned=false', () => {
     const packetId = 'test-packet-02';
-    // cleanup.ts constructs paths with forward slashes via template literals,
-    // so we must create dirs using that same path format for existsSync to match
-    const worktreePath = `${testDir}/.multi-claude/worktrees/${packetId}`;
-    const outputDir = `${testDir}/.multi-claude/workers/${packetId}`;
+    const worktreePath = join(testDir, '.multi-claude', 'worktrees', packetId);
+    const outputDir = join(testDir, '.multi-claude', 'workers', packetId);
     mkdirSync(worktreePath, { recursive: true });
     mkdirSync(outputDir, { recursive: true });
 
@@ -175,5 +181,57 @@ describe('completeEnvelopeOnExit', () => {
     expect(result.ok).toBe(true);
 
     try { rmSync(dbPath, { force: true }); } catch { /* ignore */ }
+  });
+});
+
+describe('worktree security & async cleanup', () => {
+  let testDir: string;
+
+  beforeEach(() => {
+    testDir = tempDir();
+  });
+
+  afterEach(() => {
+    try { rmSync(testDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  });
+
+  const maliciousIds = [
+    '',
+    '$(touch pwned)',
+    '`whoami`',
+    'pkt"; rm -rf /',
+    '../escape',
+    'a/b',
+    'a\\b',
+    '--force',
+    '-n',
+    'pkt\0null',
+    '..',
+    '.',
+  ];
+
+  it('rejects malicious packetIds in validateWorktreePacketId, cleanupWorkerArtifacts, and cleanupWorktree', () => {
+    for (const badId of maliciousIds) {
+      expect(() => validateWorktreePacketId(badId)).toThrow();
+      expect(() => cleanupWorkerArtifacts(testDir, badId, 'completed')).toThrow();
+      expect(() => cleanupWorktree(testDir, badId)).toThrow();
+    }
+  });
+
+  it('allows valid synthetic and canonical packet IDs in async cleanup', async () => {
+    const packetId = 'anchor-propagation--contract-types';
+    const worktreePath = join(testDir, '.multi-claude', 'worktrees', packetId);
+    const outputDir = join(testDir, '.multi-claude', 'workers', packetId);
+    mkdirSync(worktreePath, { recursive: true });
+    mkdirSync(outputDir, { recursive: true });
+
+    const failedRes = await cleanupWorkerArtifactsAsync(testDir, packetId, 'failed');
+    expect(failedRes.cleaned).toBe(false);
+    expect(failedRes.preserved).toContain(worktreePath);
+    expect(failedRes.preserved).toContain(outputDir);
+
+    const stopRes = await cleanupOnStopAsync(testDir, 'pkt-1', 'completed', tempDbPath());
+    expect(stopRes.cleaned).toBe(true);
+    expect(stopRes.preserved).toEqual([]);
   });
 });

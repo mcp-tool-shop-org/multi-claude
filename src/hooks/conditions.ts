@@ -51,6 +51,7 @@ export function evaluateConditions(dbPath: string, featureId: string, failedPack
     const verifiedPackets = packets.filter(p => p.status === 'verified');
 
     // Claimable: ready + all hard deps merged
+    const packetMap = new Map(packets.map(p => [p.packet_id, p]));
     const depMap = new Map<string, string[]>();
     for (const p of packets) depMap.set(p.packet_id, []);
     for (const d of deps) {
@@ -66,44 +67,86 @@ export function evaluateConditions(dbPath: string, featureId: string, failedPack
       })
       .map(p => p.packet_id);
 
-    // File overlap check among claimable
+    // File overlap check among claimable — O(total files) with Set
     let fileOverlap = false;
-    const allAllowed = claimablePackets.map(pid => {
-      const pkt = packets.find(p => p.packet_id === pid)!;
-      try { return JSON.parse(pkt.allowed_files) as string[]; } catch { return []; }
-    });
-    for (let i = 0; i < allAllowed.length; i++) {
-      for (let j = i + 1; j < allAllowed.length; j++) {
-        const overlap = allAllowed[i]!.some(f => allAllowed[j]!.includes(f));
-        if (overlap) { fileOverlap = true; break; }
+    const seenFiles = new Set<string>();
+    for (const pid of claimablePackets) {
+      const pkt = packetMap.get(pid);
+      if (!pkt) continue;
+      let files: string[];
+      try { files = JSON.parse(pkt.allowed_files) as string[]; } catch { files = []; }
+      const pktUniqueFiles = new Set(files);
+      for (const f of pktUniqueFiles) {
+        if (seenFiles.has(f)) {
+          fileOverlap = true;
+          break;
+        }
+        seenFiles.add(f);
       }
       if (fileOverlap) break;
     }
 
     // Protected/seam file involvement in claimable
     const hasProtectedFiles = claimablePackets.some(pid => {
-      const pkt = packets.find(p => p.packet_id === pid)!;
-      return pkt.protected_file_access !== 'none';
+      const pkt = packetMap.get(pid);
+      return pkt ? pkt.protected_file_access !== 'none' : false;
     });
     const hasSeamFiles = claimablePackets.some(pid => {
-      const pkt = packets.find(p => p.packet_id === pid)!;
-      return pkt.seam_file_access !== 'none';
+      const pkt = packetMap.get(pid);
+      return pkt ? pkt.seam_file_access !== 'none' : false;
     });
 
-    // Critical path depth (longest chain of unfinished packets)
+    // Critical path depth (longest chain of unfinished packets) — O(V + E) memoized DFS with cycle guard
     const unfinished = new Set(packets.filter(p => !['merged', 'abandoned', 'superseded'].includes(p.status)).map(p => p.packet_id));
-    function longestChain(pid: string, visited: Set<string>): number {
-      if (visited.has(pid)) return 0;
-      visited.add(pid);
-      const dependents = deps.filter(d => d.depends_on_packet_id === pid && unfinished.has(d.packet_id));
-      if (dependents.length === 0) return 1;
-      return 1 + Math.max(...dependents.map(d => longestChain(d.packet_id, new Set(visited))));
+    const dependentsMap = new Map<string, string[]>();
+    for (const d of deps) {
+      if (unfinished.has(d.depends_on_packet_id) && unfinished.has(d.packet_id)) {
+        let list = dependentsMap.get(d.depends_on_packet_id);
+        if (!list) {
+          list = [];
+          dependentsMap.set(d.depends_on_packet_id, list);
+        }
+        list.push(d.packet_id);
+      }
     }
+
+    const chainMemo = new Map<string, number>();
+    const activeStack = new Set<string>();
+
+    function longestChain(pid: string): { depth: number; hitCycle: boolean } {
+      if (activeStack.has(pid)) return { depth: 0, hitCycle: true };
+      const cached = chainMemo.get(pid);
+      if (cached !== undefined) return { depth: cached, hitCycle: false };
+
+      activeStack.add(pid);
+      const dependents = dependentsMap.get(pid);
+      let maxChild = 0;
+      let hitCycle = false;
+
+      if (dependents && dependents.length > 0) {
+        for (const depId of dependents) {
+          const res = longestChain(depId);
+          if (res.hitCycle) hitCycle = true;
+          if (res.depth > maxChild) maxChild = res.depth;
+        }
+      }
+
+      activeStack.delete(pid);
+      const depth = 1 + maxChild;
+      // Do NOT memoize cycle-broken partial results
+      if (!hitCycle) {
+        chainMemo.set(pid, depth);
+      }
+      return { depth, hitCycle };
+    }
+
     const roots = [...unfinished].filter(pid => {
       const pDeps = depMap.get(pid) ?? [];
       return pDeps.every(d => !unfinished.has(d));
     });
-    const criticalPathDepth = roots.length > 0 ? Math.max(...roots.map(r => longestChain(r, new Set()))) : 0;
+    const criticalPathDepth = roots.length > 0
+      ? Math.max(...roots.map(r => longestChain(r).depth))
+      : 0;
 
     // Graph depth (waves remaining)
     let graphDepth = 0;

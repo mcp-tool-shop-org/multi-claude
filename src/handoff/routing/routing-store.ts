@@ -58,6 +58,37 @@ export class RoutingStore {
   }
 
   /**
+   * Resolve active routes for many queue items in chunked IN queries.
+   * Chunk size is capped at 500 to stay safely below SQLite's bind parameter limit.
+   */
+  getActiveRoutesBatch(queueItemIds: string[], chunkSize: number = 500): Map<string, Route> {
+    const result = new Map<string, Route>();
+    if (queueItemIds.length === 0) return result;
+
+    const uniqueIds = [...new Set(queueItemIds)];
+    const safeChunk = Math.max(1, Math.min(500, Math.floor(chunkSize)));
+
+    for (let i = 0; i < uniqueIds.length; i += safeChunk) {
+      const chunk = uniqueIds.slice(i, i + safeChunk);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db.prepare(
+        `SELECT * FROM routing_routes
+         WHERE status = 'active' AND queue_item_id IN (${placeholders})
+         ORDER BY routed_at DESC`
+      ).all(...chunk) as Record<string, unknown>[];
+
+      for (const row of rows) {
+        const route = this.rowToRoute(row);
+        if (!result.has(route.queueItemId)) {
+          result.set(route.queueItemId, route);
+        }
+      }
+    }
+
+    return result;
+  }
+
+  /**
    * List active routes, optionally filtered by lane.
    */
   listRoutes(opts?: {

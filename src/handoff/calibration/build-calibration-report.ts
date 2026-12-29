@@ -68,18 +68,7 @@ export function buildCalibrationReport(
     policyVersion = active.policyVersion;
   }
 
-  // Derive policy fitness
-  let policyFitness = null;
-  if (policySetId && policyVersion !== null) {
-    policyFitness = derivePolicyFitness(outcomeStore, policySetId, policyVersion, scope);
-  }
-
-  // Derive lane fitness
-  const laneFitness = opts?.lane
-    ? [deriveLaneFitness(outcomeStore, routingStore, opts.lane, policySetId)]
-    : deriveAllLaneFitness(outcomeStore, routingStore, policySetId);
-
-  // Count outcomes
+  // Load outcomes and active routes ONCE for the entire calibration report
   const allOutcomes = outcomeStore.listOutcomes(
     policySetId ? { policySetId } : undefined,
   );
@@ -94,16 +83,32 @@ export function buildCalibrationReport(
     };
   }
 
+  const activeRoutes = routingStore.getActiveRoutesBatch(
+    allOutcomes.map(o => o.queueItemId),
+  );
+
+  // Derive policy fitness
+  let policyFitness = null;
+  if (policySetId && policyVersion !== null) {
+    policyFitness = derivePolicyFitness(outcomeStore, policySetId, policyVersion, scope, allOutcomes);
+  }
+
+  // Derive lane fitness
+  const laneFitness = opts?.lane
+    ? [deriveLaneFitness(outcomeStore, routingStore, opts.lane, policySetId, { outcomes: allOutcomes, activeRoutes })]
+    : deriveAllLaneFitness(outcomeStore, routingStore, policySetId, { outcomes: allOutcomes, activeRoutes });
+
   // Detect pain
   const painSignals = detectPolicyPain(
     policyFitness, laneFitness, outcomeStore, routingStore, thresholds,
+    { closedOutcomes, activeRoutes },
   );
 
   // Propose adjustments
   const adjustments = proposePolicyAdjustments(policyStore, painSignals, scope);
 
   // Determine outcome window
-  const sortedByOpen = closedOutcomes.sort((a, b) => a.openedAt.localeCompare(b.openedAt));
+  const sortedByOpen = [...closedOutcomes].sort((a, b) => a.openedAt.localeCompare(b.openedAt));
   const from = sortedByOpen.length > 0 ? sortedByOpen[0]!.openedAt : null;
   const to = sortedByOpen.length > 0 ? sortedByOpen[sortedByOpen.length - 1]!.closedAt : null;
 

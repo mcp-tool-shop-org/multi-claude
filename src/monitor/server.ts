@@ -1,13 +1,17 @@
 /**
- * Control Plane Monitor — Read-only API server.
+ * Control Plane Monitor — Authenticated local API server.
  *
- * Serves JSON endpoints for the monitor UI. All endpoints are read-only.
- * The server opens the execution DB in read-only mode and exposes
- * projected views from the law stores.
+ * Serves projected JSON views and operator command endpoints over loopback
+ * (127.0.0.1 by default), guarded by strict loopback CORS and a per-startup
+ * 256-bit bearer token. Supports an optional `--read-only` mode that blocks
+ * POST command routes and opens SQLite read-only without running migrations.
  */
 
 import express from 'express';
-import path from 'path';
+import rateLimit from 'express-rate-limit';
+import type http from 'node:http';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import path from 'node:path';
 import { openDb } from '../db/connection.js';
 import { migrateHandoffSchema } from '../handoff/store/handoff-sql.js';
 import { HandoffStore } from '../handoff/store/handoff-store.js';
@@ -38,36 +42,111 @@ import type {
   RequeueItemRequest, EscalateItemRequest, DecisionRequest,
 } from './types.js';
 
+export const DEFAULT_MONITOR_HOST = '127.0.0.1';
+const MAX_QUERY_LIMIT = 500;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
 export interface MonitorServerOptions {
   dbPath: string;
   port: number;
+  host?: string;
   staticDir?: string;
+  authToken?: string;
+  allowedOrigins?: string[];
+  readOnly?: boolean;
+  rateLimitWindowMs?: number;
+  rateLimitMax?: number;
 }
 
-function openStores(dbPath: string) {
-  const db = openDb(dbPath);
-  migrateHandoffSchema(db);
+export interface MonitorServerHandle {
+  server: http.Server;
+  app: express.Express;
+  host: string;
+  port: number;
+  authToken: string;
+  readOnly: boolean;
+  close: () => Promise<void>;
+}
+
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host.toLowerCase());
+}
+
+function resolveAuthToken(opts: MonitorServerOptions): string {
+  const explicit = opts.authToken?.trim() || process.env.MULTI_CLAUDE_MONITOR_TOKEN?.trim();
+  if (explicit) return explicit;
+  return randomBytes(32).toString('hex');
+}
+
+function verifyBearerToken(authHeader: string | undefined, expectedToken: string): boolean {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+  const provided = authHeader.slice('Bearer '.length);
+  const providedBuf = Buffer.from(provided, 'utf8');
+  const expectedBuf = Buffer.from(expectedToken, 'utf8');
+  if (providedBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(providedBuf, expectedBuf);
+}
+
+function buildAllowedOrigins(port: number, configured?: string[]): Set<string> {
+  const allowed = new Set<string>([
+    `http://127.0.0.1:${port}`,
+    `http://localhost:${port}`,
+    'http://127.0.0.1:5173',
+    'http://localhost:5173',
+  ]);
+  if (configured) {
+    for (const origin of configured) {
+      if (origin && origin !== '*') {
+        allowed.add(origin);
+      }
+    }
+  }
+  return allowed;
+}
+
+function parseBoundedLimit(raw: unknown): { ok: true; value?: number } | { ok: false; error: string } {
+  if (raw === undefined || raw === '') {
+    return { ok: true, value: undefined };
+  }
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) {
+    return { ok: false, error: `Invalid limit parameter: must be a positive integer (1..${MAX_QUERY_LIMIT})` };
+  }
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    return { ok: false, error: `Invalid limit parameter: must be a positive integer (1..${MAX_QUERY_LIMIT})` };
+  }
+  return { ok: true, value: Math.min(parsed, MAX_QUERY_LIMIT) };
+}
+
+function openStores(dbPath: string, readOnly: boolean = false) {
+  const db = openDb(dbPath, { readonly: readOnly });
+  if (!readOnly) {
+    migrateHandoffSchema(db);
+  }
 
   const handoffStore = new HandoffStore(db);
-  handoffStore.migrate();
   const queueStore = new QueueStore(db);
-  queueStore.migrate();
   const supervisorStore = new SupervisorStore(db);
-  supervisorStore.migrate();
   const routingStore = new RoutingStore(db);
-  routingStore.migrate();
   const flowStore = new FlowStore(db);
-  flowStore.migrate();
   const interventionStore = new InterventionStore(db);
-  interventionStore.migrate();
   const policyStore = new PolicyStore(db);
-  policyStore.migrate();
   const outcomeStore = new OutcomeStore(db);
-  outcomeStore.migrate();
   const calibrationStore = new CalibrationStore(db);
-  calibrationStore.migrate();
   const promotionStore = new PromotionStore(db);
-  promotionStore.migrate();
+
+  if (!readOnly) {
+    handoffStore.migrate();
+    queueStore.migrate();
+    supervisorStore.migrate();
+    routingStore.migrate();
+    flowStore.migrate();
+    interventionStore.migrate();
+    policyStore.migrate();
+    outcomeStore.migrate();
+    calibrationStore.migrate();
+    promotionStore.migrate();
+  }
 
   return {
     db, handoffStore, queueStore, supervisorStore, routingStore,
@@ -77,17 +156,79 @@ function openStores(dbPath: string) {
 }
 
 export function createMonitorServer(opts: MonitorServerOptions): express.Express {
-  const stores = openStores(opts.dbPath);
+  const readOnly = opts.readOnly === true;
+  const authToken = resolveAuthToken(opts);
+  const stores = openStores(opts.dbPath, readOnly);
   const app = express();
+
+  app.locals.authToken = authToken;
+  app.locals.readOnly = readOnly;
+  app.locals.closeStores = () => {
+    try { stores.db.close(); } catch { /* ignore */ }
+  };
 
   // JSON body parsing for command endpoints
   app.use(express.json());
 
-  // CORS for local development
-  app.use((_req, res, next) => {
-    res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Headers', 'Content-Type');
-    res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  // Strict loopback CORS allowlist — reject foreign cross-origin preflight and API requests
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (!origin) {
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+      next();
+      return;
+    }
+
+    const activePort = req.socket?.localPort ?? opts.port;
+    const allowedOrigins = buildAllowedOrigins(activePort, opts.allowedOrigins);
+    if (opts.port > 0 && opts.port !== activePort) {
+      allowedOrigins.add(`http://127.0.0.1:${opts.port}`);
+      allowedOrigins.add(`http://localhost:${opts.port}`);
+    }
+
+    if (!allowedOrigins.has(origin)) {
+      res.status(403).json({ error: 'Origin not allowed' });
+      return;
+    }
+
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+
+    next();
+  });
+
+  // Rate-limit /api/* before bearer verification to prevent brute-force & DoS
+  const apiRateLimiter = rateLimit({
+    windowMs: opts.rateLimitWindowMs ?? 60_000,
+    limit: opts.rateLimitMax ?? 600,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+  });
+  app.use('/api', apiRateLimiter);
+
+  // Bearer token authentication on ALL /api/* GET and POST routes
+  app.use('/api', (req, res, next) => {
+    if (!verifyBearerToken(req.headers.authorization, authToken)) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (readOnly && req.method !== 'GET' && req.method !== 'HEAD') {
+      res.status(403).json({
+        ok: false,
+        error: { code: 'read_only', message: 'Monitor server is running in read-only mode' },
+      });
+      return;
+    }
     next();
   });
 
@@ -99,13 +240,19 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       const snapshot = queryOverview(stores);
       res.json(snapshot);
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[monitor] GET /api/overview error:', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
   // Queue list
   app.get('/api/queue', (req, res) => {
     try {
+      const limitParsed = parseBoundedLimit(req.query.limit);
+      if (!limitParsed.ok) {
+        res.status(400).json({ error: limitParsed.error });
+        return;
+      }
       const filters = {
         lane: req.query.lane as RoutingLane | undefined,
         status: req.query.status as string | undefined,
@@ -115,12 +262,13 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
         hasOutcome: req.query.hasOutcome !== undefined
           ? req.query.hasOutcome === 'true'
           : undefined,
-        limit: req.query.limit ? parseInt(req.query.limit as string, 10) : undefined,
+        limit: limitParsed.value,
       };
       const items = queryQueueList(stores, filters);
       res.json(items);
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[monitor] GET /api/queue error:', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -134,7 +282,8 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       }
       res.json(detail);
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[monitor] GET /api/items/:queueItemId error:', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -144,7 +293,8 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       const lanes = queryAllLaneHealth(stores);
       res.json(lanes);
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[monitor] GET /api/lanes error:', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -159,23 +309,30 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       const health = queryLaneHealth(stores, lane);
       res.json(health);
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[monitor] GET /api/lanes/:lane error:', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
   // Activity timeline
   app.get('/api/activity', (req, res) => {
     try {
+      const limitParsed = parseBoundedLimit(req.query.limit);
+      if (!limitParsed.ok) {
+        res.status(400).json({ error: limitParsed.error });
+        return;
+      }
       const filters = {
         source: req.query.source as string | undefined,
         lane: req.query.lane as RoutingLane | undefined,
-        limit: req.query.limit ? parseInt(req.query.limit as string, 10) : undefined,
+        limit: limitParsed.value,
         since: req.query.since as string | undefined,
       };
       const events = queryActivity(stores, filters as Parameters<typeof queryActivity>[1]);
       res.json(events);
     } catch (err) {
-      res.status(500).json({ error: String(err) });
+      console.error('[monitor] GET /api/activity error:', err);
+      res.status(500).json({ error: 'Internal server error' });
     }
   });
 
@@ -192,7 +349,8 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       const result = executeClaimItem(stores.queueStore, stores.supervisorStore, req.params.queueItemId!, body);
       res.status(result.ok ? 200 : 409).json(result);
     } catch (err) {
-      res.status(500).json({ ok: false, error: { code: 'internal', message: String(err) } });
+      console.error('[monitor] POST claim error:', err);
+      res.status(500).json({ ok: false, error: { code: 'internal', message: 'Internal server error' } });
     }
   });
 
@@ -207,7 +365,8 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       const result = executeReleaseItem(stores.queueStore, stores.supervisorStore, req.params.queueItemId!, body);
       res.status(result.ok ? 200 : 409).json(result);
     } catch (err) {
-      res.status(500).json({ ok: false, error: { code: 'internal', message: String(err) } });
+      console.error('[monitor] POST release error:', err);
+      res.status(500).json({ ok: false, error: { code: 'internal', message: 'Internal server error' } });
     }
   });
 
@@ -222,7 +381,8 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       const result = executeDeferItem(stores.supervisorStore, req.params.queueItemId!, body);
       res.status(result.ok ? 200 : 409).json(result);
     } catch (err) {
-      res.status(500).json({ ok: false, error: { code: 'internal', message: String(err) } });
+      console.error('[monitor] POST defer error:', err);
+      res.status(500).json({ ok: false, error: { code: 'internal', message: 'Internal server error' } });
     }
   });
 
@@ -237,7 +397,8 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       const result = executeRequeueItem(stores.queueStore, stores.supervisorStore, req.params.queueItemId!, body);
       res.status(result.ok ? 200 : 409).json(result);
     } catch (err) {
-      res.status(500).json({ ok: false, error: { code: 'internal', message: String(err) } });
+      console.error('[monitor] POST requeue error:', err);
+      res.status(500).json({ ok: false, error: { code: 'internal', message: 'Internal server error' } });
     }
   });
 
@@ -252,7 +413,8 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       const result = executeEscalateItem(stores.supervisorStore, req.params.queueItemId!, body);
       res.status(result.ok ? 200 : 409).json(result);
     } catch (err) {
-      res.status(500).json({ ok: false, error: { code: 'internal', message: String(err) } });
+      console.error('[monitor] POST escalate error:', err);
+      res.status(500).json({ ok: false, error: { code: 'internal', message: 'Internal server error' } });
     }
   });
 
@@ -270,7 +432,8 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
       );
       res.status(result.ok ? 200 : 409).json(result);
     } catch (err) {
-      res.status(500).json({ ok: false, error: { code: 'internal', message: String(err) } });
+      console.error('[monitor] POST decide error:', err);
+      res.status(500).json({ ok: false, error: { code: 'internal', message: 'Internal server error' } });
     }
   });
 
@@ -287,14 +450,46 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
   return app;
 }
 
-export function startMonitorServer(opts: MonitorServerOptions): void {
-  const app = createMonitorServer(opts);
-  app.listen(opts.port, () => {
-    console.log(`Control Plane Monitor running at http://localhost:${opts.port}`);
+export function startMonitorServer(opts: MonitorServerOptions): MonitorServerHandle {
+  const host = opts.host ?? DEFAULT_MONITOR_HOST;
+  const readOnly = opts.readOnly === true;
+
+  if (!isLoopbackHost(host)) {
+    console.warn(`[monitor] WARNING: Binding Control Plane Monitor to non-loopback host '${host}'. This exposes the monitor API beyond localhost.`);
+  }
+
+  const app = createMonitorServer({ ...opts, host, readOnly });
+  const authToken = app.locals.authToken as string;
+  const closeStores = app.locals.closeStores as (() => void) | undefined;
+
+  const server = app.listen(opts.port, host, () => {
+    const addr = server.address();
+    const boundPort = typeof addr === 'object' && addr ? addr.port : opts.port;
+    const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
+    const modeLabel = readOnly ? 'read-only' : 'read-write';
+    console.log(`Control Plane Monitor (${modeLabel}) running at http://${displayHost}:${boundPort}/#token=${authToken}`);
     console.log(`  DB: ${opts.dbPath}`);
-    console.log(`  API: http://localhost:${opts.port}/api/overview`);
-    if (opts.staticDir) {
-      console.log(`  UI: http://localhost:${opts.port}`);
-    }
+    console.log(`  API: http://${displayHost}:${boundPort}/api/overview (Authorization: Bearer <token>)`);
   });
+
+  const handle: MonitorServerHandle = {
+    server,
+    app,
+    host,
+    get port(): number {
+      const addr = server.address();
+      return typeof addr === 'object' && addr ? addr.port : opts.port;
+    },
+    authToken,
+    readOnly,
+    close: () => new Promise<void>((resolveClose, rejectClose) => {
+      server.close((err) => {
+        closeStores?.();
+        if (err) rejectClose(err);
+        else resolveClose();
+      });
+    }),
+  };
+
+  return handle;
 }

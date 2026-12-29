@@ -41,6 +41,8 @@ const POLICY_SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_policy_events_policy
     ON policy_events(policy_set_id);
+  CREATE INDEX IF NOT EXISTS idx_policy_events_kind_created
+    ON policy_events(kind, created_at);
 `;
 
 export function migratePolicySchema(db: Database.Database): void {

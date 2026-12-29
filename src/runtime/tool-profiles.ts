@@ -45,5 +45,11 @@ export const ROLE_TOOL_PROFILES: Record<string, RoleToolProfile> = {
 };
 
 export function getToolProfile(role: string): string[] {
-  return ROLE_TOOL_PROFILES[role]?.tools ?? ROLE_TOOL_PROFILES['builder']!.tools;
+  const profile = ROLE_TOOL_PROFILES[role];
+  if (!profile) {
+    throw new Error(
+      `Unknown worker role '${role}'. Allowed roles: ${Object.keys(ROLE_TOOL_PROFILES).join(', ')}`,
+    );
+  }
+  return [...profile.tools];
 }

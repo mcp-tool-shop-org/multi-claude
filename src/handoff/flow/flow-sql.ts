@@ -49,6 +49,8 @@ const FLOW_SCHEMA = `
     ON flow_events(kind);
   CREATE INDEX IF NOT EXISTS idx_flow_events_queue_item
     ON flow_events(queue_item_id);
+  CREATE INDEX IF NOT EXISTS idx_flow_events_lane_kind_rowid
+    ON flow_events(lane, kind, rowid DESC);
 `;
 
 export function migrateFlowSchema(db: Database.Database): void {

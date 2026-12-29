@@ -33,8 +33,9 @@ export function derivePolicyFitness(
   policySetId: string,
   policyVersion: number,
   scope: string = 'global',
+  preloadedOutcomes?: Outcome[],
 ): PolicyFitness {
-  const outcomes = outcomeStore.listOutcomes({ policySetId });
+  const outcomes = preloadedOutcomes ?? outcomeStore.listOutcomes({ policySetId });
   const closed = outcomes.filter(o => o.status === 'closed');
 
   const resolutionCounts = emptyResolutionCounts();

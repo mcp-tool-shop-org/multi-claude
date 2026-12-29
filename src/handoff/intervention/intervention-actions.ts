@@ -18,9 +18,13 @@ import type { RoutingLane } from '../routing/types.js';
 import { ALL_LANES } from '../routing/types.js';
 import type { SupervisorStore } from '../supervisor/supervisor-store.js';
 import type { FlowStore } from '../flow/flow-store.js';
+import type { LaneCapState } from '../flow/types.js';
 import {
   computeLaneState,
+  computeLaneStateFromPrecomputed,
   detectStarvation,
+  detectStarvationFromPrecomputed,
+  loadPrecomputedFlowState,
 } from '../flow/flow-actions.js';
 import type { InterventionStore } from './intervention-store.js';
 import type {
@@ -36,6 +40,12 @@ import { generateId, nowISO } from '../../lib/ids.js';
 
 // ── Health snapshot derivation ──────────────────────────────────────
 
+export interface PrecomputedHealthContext {
+  laneState?: LaneCapState;
+  starvedCount?: number;
+  activeIntervention?: Intervention | null;
+}
+
 /**
  * Derive a health snapshot for a single lane from current control-plane state.
  */
@@ -47,13 +57,18 @@ export function deriveHealthSnapshot(
   interventionStore: InterventionStore,
   lane: RoutingLane,
   thresholds: BreachThresholds = DEFAULT_BREACH_THRESHOLDS,
+  precomputed?: PrecomputedHealthContext,
 ): HealthSnapshot {
-  const laneState = computeLaneState(flowStore, routingStore, supervisorStore, lane);
-  const starved = detectStarvation(queueStore, routingStore, supervisorStore, 0)
-    .filter(s => s.lane === lane);
+  const laneState = precomputed?.laneState ?? computeLaneState(flowStore, routingStore, supervisorStore, lane);
+  const starvedCount = precomputed?.starvedCount !== undefined
+    ? precomputed.starvedCount
+    : detectStarvation(queueStore, routingStore, supervisorStore, 0)
+      .filter(s => s.lane === lane).length;
 
   // Check for active freeze
-  const activeIntervention = interventionStore.getActiveIntervention(lane);
+  const activeIntervention = precomputed && 'activeIntervention' in precomputed
+    ? (precomputed.activeIntervention ?? undefined)
+    : interventionStore.getActiveIntervention(lane);
   if (activeIntervention?.action === 'freeze') {
     return {
       snapshotId: generateId('hs'),
@@ -63,7 +78,7 @@ export function deriveHealthSnapshot(
       activeCount: laneState.activeCount,
       pendingCount: laneState.pendingCount,
       overflowCount: laneState.overflowCount,
-      starvedCount: starved.length,
+      starvedCount,
       wipCap: laneState.wipCap,
       createdAt: nowISO(),
     };
@@ -71,7 +86,7 @@ export function deriveHealthSnapshot(
 
   // Detect breaches
   const breachCodes = detectBreaches(
-    flowStore, interventionStore, lane, laneState, starved.length, thresholds,
+    flowStore, interventionStore, lane, laneState, starvedCount, thresholds,
   );
 
   // Derive health state
@@ -83,7 +98,7 @@ export function deriveHealthSnapshot(
   } else if (
     laneState.activeCount >= laneState.wipCap * 0.8 ||
     laneState.overflowCount > 0 ||
-    starved.length > 0
+    starvedCount > 0
   ) {
     healthState = 'pressured';
   } else {
@@ -98,14 +113,14 @@ export function deriveHealthSnapshot(
     activeCount: laneState.activeCount,
     pendingCount: laneState.pendingCount,
     overflowCount: laneState.overflowCount,
-    starvedCount: starved.length,
+    starvedCount,
     wipCap: laneState.wipCap,
     createdAt: nowISO(),
   };
 }
 
 /**
- * Derive health snapshots for all lanes.
+ * Derive health snapshots for all lanes using a single bulk state load.
  */
 export function deriveAllHealthSnapshots(
   flowStore: FlowStore,
@@ -115,9 +130,24 @@ export function deriveAllHealthSnapshots(
   interventionStore: InterventionStore,
   thresholds?: BreachThresholds,
 ): HealthSnapshot[] {
-  return ALL_LANES.map(lane =>
-    deriveHealthSnapshot(flowStore, routingStore, supervisorStore, queueStore, interventionStore, lane, thresholds),
-  );
+  const flowState = loadPrecomputedFlowState(flowStore, routingStore, supervisorStore, queueStore);
+  const activeInterventions = interventionStore.listInterventions({ activeOnly: true });
+  const interventionByLane = new Map<RoutingLane, Intervention>();
+  for (const iv of activeInterventions) {
+    if (!interventionByLane.has(iv.lane)) {
+      interventionByLane.set(iv.lane, iv);
+    }
+  }
+
+  return ALL_LANES.map(lane => {
+    const laneState = computeLaneStateFromPrecomputed(flowState, lane);
+    const starvedCount = detectStarvationFromPrecomputed(flowState, 0, lane).length;
+    const activeIntervention = interventionByLane.get(lane) ?? null;
+    return deriveHealthSnapshot(
+      flowStore, routingStore, supervisorStore, queueStore, interventionStore, lane, thresholds,
+      { laneState, starvedCount, activeIntervention },
+    );
+  });
 }
 
 // ── Breach detection ────────────────────────────────────────────────

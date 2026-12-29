@@ -14,8 +14,9 @@ import type { OutcomeStore } from '../../handoff/outcome/outcome-store.js';
 import type { PromotionStore } from '../../handoff/promotion/promotion-store.js';
 import type { HandoffStore } from '../../handoff/store/handoff-store.js';
 import type { ItemDetailView, TimelineEvent, BriefWorkbenchView } from '../types.js';
-import { computeEligibility } from '../policies/action-eligibility.js';
+import { computeEligibilityFromState } from '../policies/action-eligibility.js';
 import { computeDecisionAffordance } from '../policies/decision-eligibility.js';
+import type { SupervisorEvent } from '../../handoff/supervisor/types.js';
 
 export interface ItemDetailStores {
   queueStore: QueueStore;
@@ -52,11 +53,11 @@ export function queryItemDetail(
   const activeRoute = routingStore.getActiveRoute(queueItemId);
   const routeHistory = routingStore.getRouteHistory(queueItemId);
 
-  // Supervisor
-  const activeClaim = supervisorStore.getActiveClaim(queueItemId);
-  const allClaims = supervisorStore.listClaims().filter(c =>
-    supervisorStore.getEventsByQueueItem(queueItemId).some(e => e.claimId === c.claimId)
-  );
+  // Supervisor — direct indexed lookup by queueItemId (no full-table scan or nested loop)
+  const allClaims = supervisorStore.getClaimsByQueueItem(queueItemId);
+  const activeClaim = allClaims.find(c => c.status === 'active') ?? null;
+  const activeOrDeferredClaim = allClaims.find(c => c.status === 'active' || c.status === 'deferred') ?? null;
+  const supervisorEvents = supervisorStore.getEventsByQueueItem(queueItemId);
 
   // Flow
   const overflow = flowStore.getOverflow(queueItemId);
@@ -88,8 +89,8 @@ export function queryItemDetail(
   const isTrialPolicy = activeTrials.some(t => t.candidatePolicySetId === activePolicy?.policySetId);
   const trialPromotion = activeTrials.find(t => t.candidatePolicySetId === activePolicy?.policySetId);
 
-  // Build timeline
-  const timeline = buildTimeline(stores, queueItemId);
+  // Build timeline (reusing hoisted supervisorEvents)
+  const timeline = buildTimeline(stores, queueItemId, supervisorEvents);
 
   // Build workbench view (full brief projection)
   const workbench: BriefWorkbenchView | null = brief ? {
@@ -196,14 +197,18 @@ export function queryItemDetail(
       isTrialPolicy,
       promotionId: trialPromotion?.promotionId ?? null,
     },
-    actions: computeEligibility({ queueStore, supervisorStore }, queueItemId),
+    actions: computeEligibilityFromState(item, activeClaim, activeOrDeferredClaim),
     workbench,
     decisionAffordance,
     timeline,
   };
 }
 
-function buildTimeline(stores: ItemDetailStores, queueItemId: string): TimelineEvent[] {
+function buildTimeline(
+  stores: ItemDetailStores,
+  queueItemId: string,
+  supervisorEvents?: SupervisorEvent[],
+): TimelineEvent[] {
   const events: TimelineEvent[] = [];
 
   // Queue events
@@ -217,8 +222,9 @@ function buildTimeline(stores: ItemDetailStores, queueItemId: string): TimelineE
     });
   }
 
-  // Supervisor events
-  for (const e of stores.supervisorStore.getEventsByQueueItem(queueItemId)) {
+  // Supervisor events (hoisted from caller when available)
+  const svEvents = supervisorEvents ?? stores.supervisorStore.getEventsByQueueItem(queueItemId);
+  for (const e of svEvents) {
     events.push({
       timestamp: e.createdAt,
       source: 'supervisor',

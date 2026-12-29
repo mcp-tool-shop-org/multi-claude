@@ -318,8 +318,8 @@ describe('Cleanup integration (end-to-end)', () => {
 
   it('cleanupOnStop with failed preserves worktree and output dirs', () => {
     const packetId = 'pkt-failed-evidence';
-    const worktreePath = `${testDir}/.multi-claude/worktrees/${packetId}`;
-    const outputDir = `${testDir}/.multi-claude/workers/${packetId}`;
+    const worktreePath = join(testDir, '.multi-claude', 'worktrees', packetId);
+    const outputDir = join(testDir, '.multi-claude', 'workers', packetId);
     mkdirSync(worktreePath, { recursive: true });
     mkdirSync(outputDir, { recursive: true });
 

@@ -13,7 +13,13 @@ import type { PolicyStore } from '../../handoff/policy/policy-store.js';
 import type { OutcomeStore } from '../../handoff/outcome/outcome-store.js';
 import type { PromotionStore } from '../../handoff/promotion/promotion-store.js';
 import { ALL_LANES } from '../../handoff/routing/types.js';
-import { computeLaneState } from '../../handoff/flow/flow-actions.js';
+import type { RoutingLane } from '../../handoff/routing/types.js';
+import type { Intervention } from '../../handoff/intervention/types.js';
+import {
+  computeLaneStateFromPrecomputed,
+  detectStarvationFromPrecomputed,
+  loadPrecomputedFlowState,
+} from '../../handoff/flow/flow-actions.js';
 import { deriveHealthSnapshot } from '../../handoff/intervention/intervention-actions.js';
 import { nowISO } from '../../lib/ids.js';
 import type { OverviewSnapshot, LaneHealthSummary } from '../types.js';
@@ -36,37 +42,53 @@ export function queryOverview(stores: OverviewStores): OverviewSnapshot {
     interventionStore, policyStore, outcomeStore, promotionStore,
   } = stores;
 
-  // Queue counts
+  // Bulk load shared state once per poll
   const allItems = queueStore.listQueue();
   const pendingItems = allItems.filter(i => i.status === 'pending').length;
-  const activeClaims = supervisorStore.listClaims({ activeOnly: true });
-  const claimedItems = activeClaims.length;
-  const deferredClaims = supervisorStore.listClaims().filter(c => c.status === 'deferred');
-  const deferredItems = deferredClaims.length;
+  const activeOrDeferredClaims = supervisorStore.listClaims({ activeOnly: true });
+  const claimedItems = activeOrDeferredClaims.length;
+  const deferredItems = activeOrDeferredClaims.filter(c => c.status === 'deferred').length;
 
-  // Outcomes
-  const openOutcomes = outcomeStore.listOutcomes({ status: 'open' }).length;
-  const closedOutcomes = outcomeStore.listOutcomes({ status: 'closed', limit: 1000 }).length;
+  // Outcomes (indexed COUNT(*))
+  const openOutcomes = outcomeStore.countOutcomes('open');
+  const closedOutcomes = outcomeStore.countOutcomes('closed');
 
-  // Interventions
-  const activeInterventions = interventionStore.listInterventions({ activeOnly: true }).length;
+  // Active interventions (loaded once and indexed by lane)
+  const activeInterventionList = interventionStore.listInterventions({ activeOnly: true });
+  const activeInterventions = activeInterventionList.length;
+  const activeInterventionByLane = new Map<RoutingLane, Intervention>();
+  for (const iv of activeInterventionList) {
+    if (!activeInterventionByLane.has(iv.lane)) {
+      activeInterventionByLane.set(iv.lane, iv);
+    }
+  }
 
   // Trials
   const activeTrials = promotionStore.getActiveTrials();
 
+  // Precompute flow state once across all lanes (no per-lane N+1 queries)
+  const flowState = loadPrecomputedFlowState(
+    flowStore, routingStore, supervisorStore, queueStore,
+    { activeClaims: activeOrDeferredClaims, queueItems: allItems },
+  );
+
   // Lane health
   const lanes: LaneHealthSummary[] = ALL_LANES.map(lane => {
-    const capState = computeLaneState(flowStore, routingStore, supervisorStore, lane);
-    const snapshot = deriveHealthSnapshot(flowStore, routingStore, supervisorStore, queueStore, interventionStore, lane);
-    const intervention = interventionStore.getActiveIntervention(lane);
-    const overflowCount = flowStore.countOverflow(lane);
+    const capState = computeLaneStateFromPrecomputed(flowState, lane);
+    const starvedCount = detectStarvationFromPrecomputed(flowState, 0, lane).length;
+    const intervention = activeInterventionByLane.get(lane) ?? null;
+    const snapshot = deriveHealthSnapshot(
+      flowStore, routingStore, supervisorStore, queueStore, interventionStore, lane,
+      undefined,
+      { laneState: capState, starvedCount, activeIntervention: intervention },
+    );
 
     return {
       lane,
       wipCap: capState.wipCap,
       activeCount: capState.activeCount,
       pendingCount: capState.pendingCount,
-      overflowCount,
+      overflowCount: capState.overflowCount,
       starvedCount: 0, // derived on demand, not stored
       healthState: snapshot.healthState,
       hasIntervention: !!intervention,

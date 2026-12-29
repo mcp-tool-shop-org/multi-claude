@@ -14,6 +14,9 @@ export interface WorkerConfig {
   /** Handoff Spine audit fields — present when launched via spine rendering chain */
   handoffId?: string;
   renderEventId?: number;
+
+  /** Declared verification commands allowlisted for verifier roles */
+  allowedVerificationCommands?: string[];
 }
 
 /** Normalized session exit status */
