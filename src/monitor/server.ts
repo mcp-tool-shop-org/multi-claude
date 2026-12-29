@@ -8,6 +8,7 @@
  */
 
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import type http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
@@ -53,6 +54,8 @@ export interface MonitorServerOptions {
   authToken?: string;
   allowedOrigins?: string[];
   readOnly?: boolean;
+  rateLimitWindowMs?: number;
+  rateLimitMax?: number;
 }
 
 export interface MonitorServerHandle {
@@ -203,6 +206,15 @@ export function createMonitorServer(opts: MonitorServerOptions): express.Express
 
     next();
   });
+
+  // Rate-limit /api/* before bearer verification to prevent brute-force & DoS
+  const apiRateLimiter = rateLimit({
+    windowMs: opts.rateLimitWindowMs ?? 60_000,
+    limit: opts.rateLimitMax ?? 600,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+  });
+  app.use('/api', apiRateLimiter);
 
   // Bearer token authentication on ALL /api/* GET and POST routes
   app.use('/api', (req, res, next) => {
