@@ -147,6 +147,16 @@ describe('SDK Worker Cancellation & Cross-Process Stop Control Plane (a575910a)'
       promise: Promise.resolve({} as never),
     };
 
+    const early = requestCrossProcessStop(dbPath, runId, 'feat-stp--be-b');
+    expect((await pollStopRequests(dbPath, runId)).acknowledgedCount).toBe(0);
+    expect(isStopRequestAcknowledged(dbPath, early)).toBe(false);
+    registerSession(runId, handleB);
+    expect((await pollStopRequests(dbPath, runId)).abortedSessions).toBe(1);
+    expect(isStopRequestAcknowledged(dbPath, early)).toBe(true);
+    expect(abortedB).toBe(true);
+    unregisterSession(runId, handleB);
+    abortedB = false;
+
     registerSession(runId, handleA);
     registerSession(runId, handleB);
     expect(getSession(runId, 'feat-stp--be-a')).toBe(handleA);
@@ -156,7 +166,7 @@ describe('SDK Worker Cancellation & Cross-Process Stop Control Plane (a575910a)'
     // Cross-process single-packet stop request + poll
     const reqId = requestCrossProcessStop(dbPath, runId, 'feat-stp--be-a');
     expect(isStopRequestAcknowledged(dbPath, reqId)).toBe(false);
-    const pollRes = pollStopRequests(dbPath, runId);
+    const pollRes = await pollStopRequests(dbPath, runId);
     expect(pollRes.acknowledgedCount).toBe(1);
     expect(pollRes.abortedSessions).toBe(1);
     expect(abortedA).toBe(true);

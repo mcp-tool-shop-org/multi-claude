@@ -204,11 +204,11 @@ export function evaluateConditions(dbPath: string, featureId: string, failedPack
 
       // Check last verification result
       const lastVerification = db.prepare(`
-        SELECT checks_json, failures_json FROM verification_results WHERE packet_id = ? ORDER BY completed_at DESC LIMIT 1
-      `).get(failedPacketId) as { checks_json: string; failures_json: string | null } | undefined;
+        SELECT failures FROM verification_results WHERE packet_id = ? ORDER BY completed_at DESC, rowid DESC LIMIT 1
+      `).get(failedPacketId) as { failures: string | null } | undefined;
 
-      if (lastVerification?.failures_json) {
-        const failures = lastVerification.failures_json.toLowerCase();
+      if (lastVerification?.failures) {
+        const failures = lastVerification.failures.toLowerCase();
         if (failures.includes('forbidden') || failures.includes('protected') || failures.includes('scope')) {
           failureClass = 'scope_violation';
         } else if (failures.includes('schema') || failures.includes('writeback') || failures.includes('artifacts')) {

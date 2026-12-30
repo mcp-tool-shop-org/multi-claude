@@ -581,7 +581,10 @@ export async function executeAutoRun(
     })();
 
     // Start cross-process stop-request poller and OS signal handlers
-    stopPoller = startStopRequestPoller(dbPath, currentRunId, adapters.stopPollIntervalMs ?? 250);
+    let stopRequested = false;
+    stopPoller = startStopRequestPoller(dbPath, currentRunId, adapters.stopPollIntervalMs ?? 250, () => {
+      stopRequested = true;
+    });
     signalHandler = () => {
       stopAllSessions(currentRunId);
     };
@@ -1138,7 +1141,7 @@ export async function executeAutoRun(
         } else {
           console.error(`[multi-claude auto] Verify failed for ${packetId}`);
           const retryHook = emitHookFn(dbPath, 'packet.failed', 'packet', packetId, featureId, 'autonomous');
-          if (retryHook.decision?.action === 'retry_once' && !retriedPackets.has(packetId)) {
+          if (!stopRequested && retryHook.decision?.action === 'retry_once' && !retriedPackets.has(packetId)) {
             console.error(`[multi-claude auto] Retrying ${packetId} (hook: retry_once)`);
             retriedAndHandled.add(packetId);
             const retryPassed = await runRetryOnce(item.pkt);
@@ -1169,7 +1172,7 @@ export async function executeAutoRun(
       // Update wave progress on shared DB
       db.prepare('UPDATE auto_runs SET current_wave = ? WHERE run_id = ?').run(wave.wave, currentRunId);
 
-      if (pauseReason) break;
+      if (pauseReason || stopRequested) break;
       if (packetsFailed > 0) {
         console.error(`[multi-claude auto] ${packetsFailed} packet(s) failed in wave ${wave.wave}`);
         break;
@@ -1180,7 +1183,7 @@ export async function executeAutoRun(
     }
 
     // 5. Integration phase — real integrating → merged path
-    if (packetsFailed === 0 && !pauseReason) {
+    if (!stopRequested && packetsFailed === 0 && !pauseReason) {
       console.error(`\n[multi-claude auto] === Integration phase ===`);
       console.error(`[multi-claude auto] Pausing for merge approval (human gate)`);
 
@@ -1191,7 +1194,7 @@ export async function executeAutoRun(
     }
 
     // 6. Final status on shared DB
-    const finalStatus = packetsFailed > 0 ? 'failed' : (pauseReason ? 'paused' : 'complete');
+    const finalStatus = stopRequested ? 'stopped' : packetsFailed > 0 ? 'failed' : (pauseReason ? 'paused' : 'complete');
     db.prepare('UPDATE auto_runs SET status = ?, completed_at = ?, last_error = ? WHERE run_id = ?')
       .run(finalStatus, finalStatus !== 'paused' ? nowISO() : null, packetsFailed > 0 ? `${packetsFailed} packets failed` : null, currentRunId);
 
