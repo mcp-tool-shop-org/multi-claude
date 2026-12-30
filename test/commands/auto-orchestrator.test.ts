@@ -3,7 +3,13 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { once } from 'node:events';
+import { launchWorkerSession } from '../../src/runtime/sdk-runtime.js';
+import { getSession } from '../../src/runtime/session-registry.js';
 import { runInit } from '../../src/commands/init.js';
+import { runVerify } from '../../src/commands/verify.js';
 import { runFeatureCreate, runFeatureApprove } from '../../src/commands/feature.js';
 import { runPacketCreate, runPacketReady } from '../../src/commands/packet.js';
 import { runApprove } from '../../src/commands/approve.js';
@@ -109,6 +115,101 @@ describe('Autonomous Wave Orchestrator & Single-Pass Async Diffing (a44b36e8 / 3
   afterEach(() => {
     for (const d of dirs) {
       if (existsSync(d)) rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['stop-session', 'stop'])('waits for the real worker to unwind before acknowledging CLI %s', async verb => {
+    const { dir, dbPath } = makeTempProject();
+    dirs.push(dir);
+    seedSinglePacket(dbPath);
+    const packetId = 'feat-auto--be-a';
+    const wt = join(dir, 'wt');
+    mkdirSync(wt);
+    let observed = false;
+    let drained = false;
+    let notify!: () => void;
+    const started = new Promise<void>(resolve => { notify = resolve; });
+    const run = executeAutoRun(dbPath, 'feat-auto', {
+      stopPollIntervalMs: 15,
+      createWorktreeAsync: async () => ({ worktreePath: wt, branchName: 'test', baseCommit: 'HEAD' }),
+      launchWorkerSession: cfg => launchWorkerSession({
+        ...cfg,
+        timeoutMs: 6000,
+        // Only the paid model stream is replaced. Keep the runtime, timers,
+        // abort controller, registry, SQLite poller and CLI in the test.
+        queryFn: ({ options }) => ({
+          async *[Symbol.asyncIterator]() {
+            const controller = options.abortController as AbortController;
+            const cancelled = once(controller.signal, 'abort');
+            notify();
+            yield { result: 'started' };
+            await cancelled;
+            const db = openDb(dbPath);
+            try {
+              const row = db.prepare('SELECT acknowledged_at FROM auto_stop_requests').get();
+              observed = (row as { acknowledged_at: string | null })?.acknowledged_at === null;
+            } finally {
+              db.close();
+            }
+            await new Promise(resolve => setTimeout(resolve, 100));
+            drained = true;
+          },
+        }),
+      }),
+    });
+    await Promise.race([started, run.then(() => { throw new Error('Worker did not start'); })]);
+    const status = runAutoStatus(dbPath);
+    if (!status.ok) throw new Error(status.message);
+    const { run_id } = status.result;
+    const args = ['auto', verb, '--run', run_id, '--db-path', dbPath];
+    if (verb === 'stop-session') args.push('--packet', packetId);
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      '--import', 'tsx', 'bin/multi-claude.ts', ...args,
+    ], { timeout: 8000 });
+    const reply = JSON.parse(stdout);
+    expect(reply.ok).toBe(true);
+    expect(reply.result.cross_process ?? reply.result.cross_process_acknowledged).toBe(true);
+    expect(observed).toBe(true);
+    expect(drained).toBe(true);
+    const result = await run;
+    expect(result.ok).toBe(true);
+    expect(existsSync(wt)).toBe(true);
+    expect(getSession(run_id, packetId)).toBeNull();
+    if (verb === 'stop' && result.ok) {
+      expect(result.result.status).toBe('stopped');
+      const final = runAutoStatus(dbPath, run_id);
+      expect(final.ok && final.result.status).toBe('stopped');
+    }
+  }, 15000);
+
+  it('uses persisted verification failures to retry once and records verified only on success', async () => {
+    const { dir, dbPath } = makeTempProject();
+    dirs.push(dir);
+    seedSinglePacket(dbPath);
+    const wt = join(dir, 'wt');
+    mkdirSync(wt);
+    let attempts = 0;
+    const run = await executeAutoRun(dbPath, 'feat-auto', {
+      createWorktreeAsync: async () => ({ worktreePath: wt, branchName: 'test', baseCommit: 'HEAD' }),
+      launchWorkerSession: cfg => makeMockHandle(cfg),
+      getActualDiffAsync: async () => ({ created: ['src/a.ts'], modified: [], deleted: [] }),
+      cleanupOnStopAsync: async () => ({ cleaned: true, preserved: [], envelopeCompleted: false }),
+      verifyWorkerOutputAsync: async (path, id) => {
+        const pass = ++attempts === 2;
+        return runVerify(path, id, 'reviewer', 'verifier-checklist', JSON.stringify({ build: pass }),
+          pass ? 'pass' : 'fail', 'Build check', pass ? undefined : '["build failed"]');
+      },
+    });
+    expect(run.ok && run.result.status).toBe('paused');
+    expect(attempts).toBe(2);
+    const db = openDb(dbPath);
+    try {
+      expect(db.prepare('SELECT status FROM verification_results ORDER BY rowid').pluck().all())
+        .toEqual(['failed', 'verified']);
+      expect(db.prepare('SELECT event FROM hook_decisions ORDER BY rowid').pluck().all())
+        .toEqual(['packet.ready', 'packet.failed', 'packet.verified']);
+    } finally {
+      db.close();
     }
   });
 

@@ -134,45 +134,51 @@ export function isStopRequestAcknowledged(dbPath: string, requestId: string): bo
   });
 }
 
-/**
- * Poll unacknowledged stop requests for a live run, abort matching in-process
- * handles, and mark requests acknowledged.
- */
-export function pollStopRequests(
+// Poll ticks can overlap while a worker is unwinding. Keep the database
+// closed during that wait and do not deliver the same request twice.
+const draining = new Set<string>();
+
+export async function pollStopRequests(
   dbPath: string,
   runId: string,
-): { acknowledgedCount: number; abortedSessions: number } {
+  onRunStop?: () => void,
+): Promise<{ acknowledgedCount: number; abortedSessions: number }> {
   let acknowledgedCount = 0;
   let abortedSessions = 0;
 
   try {
-    withDb(dbPath, (db) => {
+    const pending = withDb(dbPath, db => {
       ensureStopRequestsTable(db);
-      const pending = db.prepare(`
+      return db.prepare(`
         SELECT request_id, packet_id FROM auto_stop_requests
         WHERE run_id = ? AND acknowledged_at IS NULL
         ORDER BY requested_at ASC
       `).all(runId) as Array<{ request_id: string; packet_id: string | null }>;
-
-      if (pending.length === 0) return;
-
-      const ackStmt = db.prepare(
-        `UPDATE auto_stop_requests SET acknowledged_at = ? WHERE request_id = ?`,
-      );
-      const now = nowISO();
-
-      for (const req of pending) {
-        if (req.packet_id) {
-          const res = stopSession(runId, req.packet_id);
-          if (res.stopped) abortedSessions++;
-        } else {
-          const res = stopAllSessions(runId);
-          abortedSessions += res.stoppedCount;
-        }
-        ackStmt.run(now, req.request_id);
-        acknowledgedCount++;
-      }
     });
+
+    await Promise.all(pending.map(async req => {
+      if (draining.has(req.request_id)) return;
+      const matches = [...registry.values()].filter(entry =>
+        entry.runId === runId && (req.packet_id === null || entry.packetId === req.packet_id),
+      );
+      // The worker row may be visible before its handle is registered.
+      // Leave that request pending for the next tick.
+      if (!matches.length) return;
+      draining.add(req.request_id);
+      try {
+        if (req.packet_id === null) onRunStop?.();
+        for (const { handle } of matches) handle.abort();
+        abortedSessions += matches.length;
+        await Promise.allSettled(matches.map(({ handle }) => handle.promise));
+        withDb(dbPath, db => {
+          db.prepare('UPDATE auto_stop_requests SET acknowledged_at = ? WHERE request_id = ?')
+            .run(nowISO(), req.request_id);
+        });
+        acknowledgedCount++;
+      } finally {
+        draining.delete(req.request_id);
+      }
+    }));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[multi-claude session-registry] Failed polling stop requests for '${runId}': ${msg}`);
@@ -189,9 +195,10 @@ export function startStopRequestPoller(
   dbPath: string,
   runId: string,
   intervalMs: number = 250,
+  onRunStop?: () => void,
 ): { stop: () => void } {
   const timer = setInterval(() => {
-    pollStopRequests(dbPath, runId);
+    void pollStopRequests(dbPath, runId, onRunStop);
   }, intervalMs);
   timer.unref();
   return {
