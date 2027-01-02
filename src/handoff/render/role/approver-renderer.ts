@@ -75,6 +75,22 @@ export class ApproverRenderer implements RoleRenderer {
       '',
     ];
 
+    if (packet.instructions.authoritative.length > 0) {
+      lines.push('## Authoritative Instructions');
+      for (const inst of packet.instructions.authoritative) {
+        lines.push(`- ${inst}`);
+      }
+      lines.push('');
+    }
+
+    if (packet.instructions.constraints.length > 0) {
+      lines.push('## Constraints');
+      for (const c of packet.instructions.constraints) {
+        lines.push(`- ${c}`);
+      }
+      lines.push('');
+    }
+
     if (packet.instructions.prohibitions.length > 0) {
       lines.push('## Policy Prohibitions');
       for (const p of packet.instructions.prohibitions) {
@@ -115,7 +131,9 @@ export class ApproverRenderer implements RoleRenderer {
   }
 
   private renderOpenLoops(packet: HandoffPacket): string {
-    const riskLoops = packet.openLoops.filter(l => l.priority === 'high');
+    const riskLoops = packet.openLoops
+      .filter(l => l.priority === 'high' || l.priority === 'medium')
+      .sort((a, b) => (a.priority === 'high' ? 0 : 1) - (b.priority === 'high' ? 0 : 1));
     if (riskLoops.length === 0) return '';
 
     const lines = ['## Policy-Relevant Risks'];

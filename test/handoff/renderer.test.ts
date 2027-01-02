@@ -35,8 +35,8 @@ describe('Role Renderers', () => {
 
     it('instruction blocks differ between roles', () => {
       // Worker gets authoritative + constraints + prohibitions
-      // Reviewer gets review instructions + constraints + prohibitions
-      // Approver gets approval context + prohibitions
+      // Reviewer gets review instructions + authoritative + constraints + prohibitions
+      // Approver gets approval context + authoritative + constraints + prohibitions
       // Recovery gets recovery instructions + constraints + prohibitions
       const blocks = new Set([
         wResult.instructionBlock,
@@ -96,9 +96,13 @@ describe('Role Renderers', () => {
       expect(result.decisionsBlock).toContain('review for soundness');
     });
 
-    it('includes both active constraints and forbidden-file prohibitions', () => {
+    it('includes authoritative instructions, active constraints, and forbidden-file prohibitions (6e8be1d1)', () => {
       const renderer = new ReviewerRenderer();
       const result = renderer.render({ packet });
+      expect(result.instructionBlock).toContain('## Authoritative Instructions');
+      for (const inst of packet.instructions.authoritative) {
+        expect(result.instructionBlock).toContain(inst);
+      }
       expect(result.instructionBlock).toContain('## Active Constraints');
       expect(result.instructionBlock).toContain('## Prohibitions');
       expect(result.instructionBlock).toContain('DO NOT:');
@@ -125,16 +129,38 @@ describe('Role Renderers', () => {
       expect(result.stateBlock).toContain(packet.contentHash);
     });
 
-    it('only shows high-priority risks', () => {
+    it('includes authoritative instructions, constraints, and policy prohibitions (6e8be1d1)', () => {
+      const renderer = new ApproverRenderer();
+      const result = renderer.render({ packet });
+      expect(result.instructionBlock).toContain('## Authoritative Instructions');
+      for (const inst of packet.instructions.authoritative) {
+        expect(result.instructionBlock).toContain(inst);
+      }
+      expect(result.instructionBlock).toContain('## Constraints');
+      for (const c of packet.instructions.constraints) {
+        expect(result.instructionBlock).toContain(c);
+      }
+      expect(result.instructionBlock).toContain('## Policy Prohibitions');
+      for (const p of packet.instructions.prohibitions) {
+        expect(result.instructionBlock).toContain(p);
+      }
+    });
+
+    it('shows high and medium priority risks ordered high-first and omits low-priority notes (6e8be1d1)', () => {
       const testPacket = makeTestPacket({
         openLoops: [
+          { id: 'l2', summary: 'Prior failure warning', priority: 'medium' },
           { id: 'l1', summary: 'Critical risk', priority: 'high' },
-          { id: 'l2', summary: 'Minor note', priority: 'low' },
+          { id: 'l3', summary: 'Minor note', priority: 'low' },
         ],
       });
       const renderer = new ApproverRenderer();
       const result = renderer.render({ packet: testPacket });
-      expect(result.openLoopsBlock).toContain('Critical risk');
+      expect(result.openLoopsBlock).toContain('[HIGH] Critical risk');
+      expect(result.openLoopsBlock).toContain('[MEDIUM] Prior failure warning');
+      expect(result.openLoopsBlock.indexOf('Critical risk')).toBeLessThan(
+        result.openLoopsBlock.indexOf('Prior failure warning'),
+      );
       expect(result.openLoopsBlock).not.toContain('Minor note');
     });
   });
@@ -164,6 +190,21 @@ describe('Role Renderers', () => {
       const renderer = new RecoveryRenderer();
       const result = renderer.render({ packet });
       expect(result.stateBlock).toContain(packet.contentHash);
+    });
+
+    it('includes rejected approaches so recovery does not retry dead ends (6e8be1d1)', () => {
+      const renderer = new RecoveryRenderer();
+      const result = renderer.render({ packet });
+      expect(result.decisionsBlock).toContain('## Prior Decisions');
+      expect(result.decisionsBlock).toContain('## Rejected Approaches (do not retry)');
+      expect(result.decisionsBlock).toContain('MongoDB was rejected');
+      expect(result.decisionsBlock).toContain('Overkill for local orchestration');
+
+      const rejectedOnly = makeTestPacket({ decisions: [] });
+      const rejectedOnlyResult = renderer.render({ packet: rejectedOnly });
+      expect(rejectedOnlyResult.decisionsBlock).not.toContain('## Prior Decisions');
+      expect(rejectedOnlyResult.decisionsBlock).toContain('## Rejected Approaches (do not retry)');
+      expect(rejectedOnlyResult.decisionsBlock).toContain('MongoDB was rejected');
     });
   });
 });
