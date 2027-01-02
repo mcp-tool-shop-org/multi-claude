@@ -47,7 +47,7 @@ export interface ApprovalHandoffError {
   ok: false;
   error: string;
   /** Reason code for structured handling */
-  reason: 'not_found' | 'all_invalidated' | 'no_versions' | 'render_failed';
+  reason: 'not_found' | 'all_invalidated' | 'all_tampered' | 'no_versions' | 'render_failed';
   handoffId?: string;
 }
 

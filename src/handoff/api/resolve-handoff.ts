@@ -10,6 +10,7 @@
 
 import type { HandoffStore } from '../store/handoff-store.js';
 import type { HandoffPacket, HandoffId } from '../schema/packet.js';
+import { verifyPacketIntegrity } from '../integrity/verify-packet.js';
 
 // ── Result types ─────────────────────────────────────────────────────
 
@@ -28,7 +29,7 @@ export interface ResolvedHandoffError {
   ok: false;
   error: string;
   /** Reason code for structured logging */
-  reason: 'not_found' | 'all_invalidated' | 'no_versions';
+  reason: 'not_found' | 'all_invalidated' | 'all_tampered' | 'no_versions';
   handoffId?: string;
 }
 
@@ -52,28 +53,52 @@ export function resolveLastValidHandoff(
     return { ok: false, error: `Handoff '${handoffId}' has no versions`, reason: 'no_versions', handoffId };
   }
 
-  // Walk from newest to oldest
+  // Walk from newest to oldest, skipping invalidated and integrity-failed versions
   let skippedVersions = 0;
+  let invalidatedCount = 0;
+  let tamperedCount = 0;
   for (let i = versions.length - 1; i >= 0; i--) {
     const version = versions[i]!;
-    if (!store.isVersionInvalidated(handoffId, version.packetVersion)) {
-      const packet = store.reconstructPacket(handoffId, version.packetVersion);
-      if (packet) {
-        return {
-          ok: true,
-          packet,
-          resolvedVersion: version.packetVersion,
-          isRollback: version.packetVersion < record.currentVersion,
-          skippedVersions,
-        };
-      }
+    if (store.isVersionInvalidated(handoffId, version.packetVersion)) {
+      invalidatedCount++;
+      skippedVersions++;
+      continue;
     }
-    skippedVersions++;
+    const packet = store.reconstructPacket(handoffId, version.packetVersion);
+    if (!packet) {
+      skippedVersions++;
+      continue;
+    }
+    const integrity = verifyPacketIntegrity(packet);
+    if (!integrity.valid) {
+      tamperedCount++;
+      skippedVersions++;
+      continue;
+    }
+    return {
+      ok: true,
+      packet,
+      resolvedVersion: version.packetVersion,
+      isRollback: version.packetVersion < record.currentVersion,
+      skippedVersions,
+    };
+  }
+
+  if (tamperedCount > 0 && invalidatedCount === 0) {
+    return {
+      ok: false,
+      error: `All ${versions.length} version(s) of handoff '${handoffId}' failed integrity verification`,
+      reason: 'all_tampered',
+      handoffId,
+    };
   }
 
   return {
     ok: false,
-    error: `All ${versions.length} version(s) of handoff '${handoffId}' are invalidated`,
+    error:
+      tamperedCount > 0
+        ? `All ${versions.length} version(s) of handoff '${handoffId}' are invalidated or tampered`
+        : `All ${versions.length} version(s) of handoff '${handoffId}' are invalidated`,
     reason: 'all_invalidated',
     handoffId,
   };

@@ -31,7 +31,7 @@ export interface CreateBriefResult {
 export interface CreateBriefError {
   ok: false;
   error: string;
-  reason: 'not_found' | 'all_invalidated' | 'no_versions' | 'render_failed' | 'derive_failed';
+  reason: 'not_found' | 'all_invalidated' | 'all_tampered' | 'no_versions' | 'render_failed' | 'derive_failed';
 }
 
 // ── API ──────────────────────────────────────────────────────────────
