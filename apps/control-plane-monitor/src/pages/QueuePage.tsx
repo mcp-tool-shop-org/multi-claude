@@ -98,7 +98,14 @@ export function QueuePage() {
         </div>
 
         {data && (
-          <span className="ml-auto text-xs text-muted">{data.length} items</span>
+          <span
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            className="ml-auto text-xs text-muted"
+          >
+            {data.length} items
+          </span>
         )}
       </div>
 

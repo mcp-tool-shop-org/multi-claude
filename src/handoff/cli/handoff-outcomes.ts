@@ -89,7 +89,8 @@ export function handoffOutcomeShowCommand(): Command {
         const result = outcomeInspect(outcomeStore, opts.id);
         if (!result.ok) {
           console.error(result.error);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -153,13 +154,15 @@ export function handoffReplayCommand(): Command {
             queueItemId = outcome.queueItemId;
           } else {
             console.error(`No outcome found for handoff '${opts.handoffId}'`);
-            process.exit(1);
+            process.exitCode = 1;
+            return;
           }
         }
 
         if (!queueItemId) {
           console.error('Provide --queue-item or --handoff-id');
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         const result = outcomeReplay(
@@ -170,7 +173,8 @@ export function handoffReplayCommand(): Command {
 
         if (!result.ok) {
           console.error(result.error);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

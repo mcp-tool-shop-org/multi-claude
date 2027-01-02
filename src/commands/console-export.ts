@@ -29,8 +29,12 @@ function resolveExportModel(dbPath: string, runId?: string) {
     if (approval && approval.status === 'approved') {
       invalidation = checkApprovalValidity(approval, handoff);
     }
-  } catch {
-    // No approval table yet — that's fine
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    // Only tolerate missing approval table on older databases; surface real errors.
+    if (!/no such table/i.test(msg)) {
+      throw err;
+    }
   }
 
   return deriveExportModel(handoff, promotionCheck, approval, invalidation);

@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { useAutoRefreshControl } from '../hooks/useApi';
 
 const navItems = [
   { to: '/', label: 'Overview' },
@@ -8,6 +9,8 @@ const navItems = [
 ];
 
 export function Layout() {
+  const { paused, togglePaused, refreshNow } = useAutoRefreshControl();
+
   return (
     <div className="min-h-screen flex flex-col">
       <a href="#main-content" className="skip-link">
@@ -35,8 +38,26 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="ml-auto text-xs text-muted">
-          read-only
+        <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted">
+          <button
+            type="button"
+            onClick={togglePaused}
+            aria-pressed={paused}
+            className="btn-outline target-min text-xs"
+          >
+            {paused ? 'Resume updates' : 'Pause updates'}
+          </button>
+          <button
+            type="button"
+            onClick={refreshNow}
+            className="btn-outline target-min text-xs"
+          >
+            Refresh
+          </button>
+          <span role="status" aria-live="polite" className="sr-only">
+            {paused ? 'Automatic updates paused' : 'Automatic updates active'}
+          </span>
+          <span>read-only</span>
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="flex-1 p-4 overflow-auto focus:outline-none">

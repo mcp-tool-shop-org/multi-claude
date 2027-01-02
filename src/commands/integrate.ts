@@ -3,6 +3,7 @@ import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { generateId, nowISO } from '../lib/ids.js';
 import { isStringArray, parseJsonSafe } from '../lib/json-parse.js';
+import { emitHookEvent } from '../hooks/engine.js';
 import type { McfResult } from '../types/common.js';
 
 class PacketStateMismatchError extends Error {
@@ -69,22 +70,37 @@ export function runIntegrate(
   integrator: string,
   action: IntegrateAction,
   session?: string,
+  options?: { emitHooks?: boolean },
 ): McfResult<IntegratePrepareResult | IntegrateExecuteResult | IntegrateCompleteResult | IntegrateFailResult> {
   const db = openDb(dbPath);
+  let result: McfResult<IntegratePrepareResult | IntegrateExecuteResult | IntegrateCompleteResult | IntegrateFailResult>;
+  let shouldEmitWaveClaimable = false;
   try {
     if (action === 'prepare') {
-      return prepareFn(db, featureId, integrator, session);
+      result = prepareFn(db, featureId, integrator, session);
     } else if (action === 'execute') {
-      return executeFn(db, featureId, integrator);
+      result = executeFn(db, featureId, integrator);
     } else if (action === 'complete') {
-      return completeFn(db, featureId, integrator);
+      result = completeFn(db, featureId, integrator);
+      if (result.ok && (result.result as IntegrateCompleteResult).feature_status !== 'complete') {
+        const readyCount = db.prepare(
+          `SELECT COUNT(*) as cnt FROM packets WHERE feature_id = ? AND status = 'ready'`,
+        ).get(featureId) as { cnt: number };
+        shouldEmitWaveClaimable = readyCount.cnt > 0;
+      }
     } else if (action === 'fail') {
-      return failFn(db, featureId, integrator);
+      result = failFn(db, featureId, integrator);
+    } else {
+      result = mcfError('multi-claude integrate', ERR.INVALID_STATE, `Unknown action: ${action}`, {});
     }
-    return mcfError('multi-claude integrate', ERR.INVALID_STATE, `Unknown action: ${action}`, {});
   } finally {
     db.close();
   }
+
+  if (result.ok && shouldEmitWaveClaimable && options?.emitHooks !== false) {
+    emitHookEvent(dbPath, 'wave.claimable', 'wave', featureId, featureId, 'advisory');
+  }
+  return result;
 }
 
 function prepareFn(

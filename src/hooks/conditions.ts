@@ -20,6 +20,8 @@ export interface EvaluatedConditions {
   failureClass?: 'deterministic' | 'flaky' | 'scope_violation' | 'schema_mismatch';
   retryCount: number;
   docsEligible: boolean;
+  docsPackets?: string[];
+  verifierAnalysisRun?: boolean;
 }
 
 /** Evaluate all conditions for a feature */
@@ -196,11 +198,19 @@ export function evaluateConditions(dbPath: string, featureId: string, failedPack
     // Failure analysis for specific packet
     let failureClass: EvaluatedConditions['failureClass'];
     let retryCount = 0;
+    let verifierAnalysisRun = false;
     if (failedPacketId) {
       const attempts = db.prepare(`
         SELECT attempt_number, end_reason FROM packet_attempts WHERE packet_id = ? ORDER BY attempt_number DESC
       `).all(failedPacketId) as Array<{ attempt_number: number; end_reason: string | null }>;
       retryCount = attempts.length;
+
+      const analysisRow = db.prepare(`
+        SELECT 1 FROM verification_results
+        WHERE packet_id = ? AND verifier_role = 'verifier-analysis'
+        LIMIT 1
+      `).get(failedPacketId);
+      verifierAnalysisRun = analysisRow !== undefined;
 
       // Check last verification result
       const lastVerification = db.prepare(`
@@ -219,9 +229,10 @@ export function evaluateConditions(dbPath: string, featureId: string, failedPack
       }
     }
 
-    // Docs eligible: 3+ verified and a docs packet exists in ready
-    const docsPacket = packets.find(p => p.layer === 'docs' && p.status === 'ready');
-    const docsEligible = verifiedPackets.length >= 3 && docsPacket !== undefined;
+    // Docs eligible: 3+ verified, no docs packet currently in_progress, and ready docs packet(s) exist
+    const docsInProgress = packets.some(p => p.layer === 'docs' && p.status === 'in_progress');
+    const docsPackets = packets.filter(p => p.layer === 'docs' && p.status === 'ready').map(p => p.packet_id);
+    const docsEligible = verifiedPackets.length >= 3 && !docsInProgress && docsPackets.length > 0;
 
     return {
       claimableCount: claimablePackets.length,
@@ -241,6 +252,8 @@ export function evaluateConditions(dbPath: string, featureId: string, failedPack
       failureClass,
       retryCount,
       docsEligible,
+      docsPackets,
+      verifierAnalysisRun,
     };
   } finally {
     db.close();

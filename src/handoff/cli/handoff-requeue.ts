@@ -38,7 +38,8 @@ export function handoffRequeueCommand(): Command {
           } else {
             console.error(`Requeue failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

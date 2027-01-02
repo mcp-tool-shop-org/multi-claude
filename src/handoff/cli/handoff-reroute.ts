@@ -44,7 +44,8 @@ export function handoffRerouteCommand(): Command {
           } else {
             console.error(`Reroute failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

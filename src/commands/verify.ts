@@ -4,6 +4,7 @@ import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { isBooleanRecord, parseJsonSafe } from '../lib/json-parse.js';
 import { generateId, nowISO } from '../lib/ids.js';
+import { emitHookEvent } from '../hooks/engine.js';
 import type { McfResult } from '../types/common.js';
 
 type VerifierRole = 'verifier-checklist' | 'verifier-analysis';
@@ -30,17 +31,22 @@ export function runVerify(
   failuresJson?: string,
   analysisJson?: string,
   retryRecommendation?: string,
+  options?: { emitHooks?: boolean },
 ): McfResult<VerifyResult> {
   const db = openDb(dbPath);
+  let featureIdForHook: string | null = null;
+  let allVerifiedForFeature = false;
+  let result: McfResult<VerifyResult>;
   try {
     // 1. Verify packet exists and is in submitted or verifying state
     const packet = db.prepare(`
-      SELECT packet_id, status, rule_profile FROM packets WHERE packet_id = ?
-    `).get(packetId) as { packet_id: string; status: string; rule_profile: string } | undefined;
+      SELECT packet_id, feature_id, status, rule_profile FROM packets WHERE packet_id = ?
+    `).get(packetId) as { packet_id: string; feature_id: string; status: string; rule_profile: string } | undefined;
 
     if (!packet) {
       return mcfError('multi-claude verify', ERR.PACKET_NOT_FOUND, `Packet '${packetId}' not found`, { packet_id: packetId });
     }
+    featureIdForHook = packet.feature_id;
     if (packet.status !== 'submitted' && packet.status !== 'verifying') {
       return mcfError('multi-claude verify', ERR.PACKET_NOT_SUBMITTED, `Packet is '${packet.status}', expected 'submitted' or 'verifying'`, { packet_id: packetId, current_status: packet.status });
     }
@@ -149,7 +155,15 @@ export function runVerify(
       `).run(generateId('tr'), packetId, fromState, toState, verifier, `verdict: ${verdict}`, now);
     })();
 
-    return {
+    if (verdict === 'pass') {
+      const remaining = db.prepare(`
+        SELECT COUNT(*) as cnt FROM packets
+        WHERE feature_id = ? AND status NOT IN ('verified', 'merged', 'abandoned', 'superseded')
+      `).get(packet.feature_id) as { cnt: number };
+      allVerifiedForFeature = remaining.cnt === 0;
+    }
+
+    result = {
       ok: true,
       command: 'multi-claude verify',
       result: {
@@ -166,6 +180,21 @@ export function runVerify(
   } finally {
     db.close();
   }
+
+  if (result.ok && featureIdForHook && options?.emitHooks !== false) {
+    if (verdict === 'pass') {
+      emitHookEvent(dbPath, 'packet.verified', 'packet', packetId, featureIdForHook, 'advisory', { verifier_role: verifierRole });
+      if (allVerifiedForFeature) {
+        emitHookEvent(dbPath, 'integration.ready', 'feature', featureIdForHook, featureIdForHook, 'advisory');
+      }
+    } else {
+      emitHookEvent(dbPath, 'packet.failed', 'packet', packetId, featureIdForHook, 'advisory', {
+        verifier_role: verifierRole,
+        verdict,
+      });
+    }
+  }
+  return result;
 }
 
 export function verifyCommand(): Command {

@@ -69,6 +69,7 @@ function loadConsoleData(opts: ConsoleOpts, runModel: RunModel): {
 
 function noRunMessage(): void {
   console.log('No active run found.');
+  process.exitCode = 1;
 }
 
 function formatNextActionText(na: NextAction): string {

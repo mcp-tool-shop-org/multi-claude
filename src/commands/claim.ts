@@ -5,6 +5,7 @@ import { isStringArray, isUnknownArray, parseJsonOrDefault } from '../lib/json-p
 import { generateId, nowISO } from '../lib/ids.js';
 import { isPacketTerminal } from '../lib/transitions.js';
 import { checkRoleConflict } from '../lib/conflicts.js';
+import { emitHookEvent } from '../hooks/engine.js';
 import type { McfResult, PacketStatus } from '../types/common.js';
 
 const LEASE_HOURS = 2;
@@ -37,12 +38,15 @@ export function runClaim(
   model?: string,
   branch?: string,
   worktree?: string,
+  options?: { emitHooks?: boolean },
 ): McfResult<ClaimResult> {
   const db = openDb(dbPath);
+  let claimedFeatureId: string | null = null;
+  let result: McfResult<ClaimResult>;
   try {
     // The entire claim must be one atomic transaction.
     // If any check fails, nothing is written.
-    const result = db.transaction(() => {
+    result = db.transaction(() => {
       // 1. Verify packet exists and get its state
       const packet = db.prepare(`
         SELECT packet_id, feature_id, status, role, playbook_id, goal,
@@ -152,6 +156,7 @@ export function runClaim(
         verificationSteps = [...verificationSteps, ...overrides];
       }
 
+      claimedFeatureId = packet.feature_id;
       return {
         ok: true as const,
         command: 'multi-claude claim',
@@ -172,11 +177,14 @@ export function runClaim(
         transitions: [{ entity_type: 'packet' as const, entity_id: packetId, from_state: 'ready', to_state: 'claimed' }],
       };
     })();
-
-    return result;
   } finally {
     db.close();
   }
+
+  if (result.ok && claimedFeatureId && options?.emitHooks !== false) {
+    emitHookEvent(dbPath, 'packet.claimed', 'packet', packetId, claimedFeatureId, 'advisory', { worker });
+  }
+  return result;
 }
 
 export function runProgress(
@@ -227,7 +235,10 @@ export interface EndAttemptResult {
   ok: true;
   alreadyEnded: boolean;
   attemptNumber?: number;
+  claimReleased?: boolean;
 }
+
+const VALID_CLAIM_RELEASE_REASONS = new Set(['submitted', 'expired', 'abandoned', 'blocked', 'failed', 'manual']);
 
 export function endAttempt(
   dbPath: string,
@@ -236,23 +247,52 @@ export function endAttempt(
 ): EndAttemptResult {
   const db = openDb(dbPath);
   try {
-    const active = db.prepare(`
-      SELECT attempt_id, attempt_number FROM packet_attempts
-      WHERE packet_id = ? AND ended_at IS NULL
-      ORDER BY attempt_number DESC LIMIT 1
-    `).get(packetId) as { attempt_id: string; attempt_number: number } | undefined;
-
-    if (!active) {
-      return { ok: true, alreadyEnded: true };
-    }
-
     const now = nowISO();
-    db.prepare(`
-      UPDATE packet_attempts SET end_reason = ?, ended_at = ?
-      WHERE attempt_id = ?
-    `).run(endReason, now, active.attempt_id);
+    const releaseReason = VALID_CLAIM_RELEASE_REASONS.has(endReason) ? endReason : 'failed';
 
-    return { ok: true, alreadyEnded: false, attemptNumber: active.attempt_number };
+    return db.transaction((): EndAttemptResult => {
+      const active = db.prepare(`
+        SELECT attempt_id, attempt_number FROM packet_attempts
+        WHERE packet_id = ? AND ended_at IS NULL
+        ORDER BY attempt_number DESC LIMIT 1
+      `).get(packetId) as { attempt_id: string; attempt_number: number } | undefined;
+
+      if (active) {
+        db.prepare(`
+          UPDATE packet_attempts SET end_reason = ?, ended_at = ?
+          WHERE attempt_id = ?
+        `).run(endReason, now, active.attempt_id);
+      }
+
+      let claimReleased = false;
+      if (endReason !== 'submitted') {
+        const claimRes = db.prepare(`
+          UPDATE claims SET is_active = 0, released_at = ?, release_reason = ?
+          WHERE packet_id = ? AND is_active = 1
+        `).run(now, releaseReason, packetId);
+        claimReleased = claimRes.changes > 0;
+
+        const pkt = db.prepare(
+          `SELECT status FROM packets WHERE packet_id = ?`,
+        ).get(packetId) as { status: string } | undefined;
+        if (pkt && (pkt.status === 'claimed' || pkt.status === 'in_progress')) {
+          const targetStatus = endReason === 'blocked' ? 'blocked' : 'failed';
+          db.prepare(
+            `UPDATE packets SET status = ?, updated_at = ? WHERE packet_id = ?`,
+          ).run(targetStatus, now, packetId);
+          db.prepare(`
+            INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
+            VALUES (?, 'packet', ?, ?, ?, 'system', 'endAttempt', ?, ?)
+          `).run(generateId('tr'), packetId, pkt.status, targetStatus, `attempt ended: ${endReason}`, now);
+        }
+      }
+
+      if (!active) {
+        return { ok: true, alreadyEnded: true, claimReleased };
+      }
+
+      return { ok: true, alreadyEnded: false, attemptNumber: active.attempt_number, claimReleased };
+    })();
   } finally {
     db.close();
   }

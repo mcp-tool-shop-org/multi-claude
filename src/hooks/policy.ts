@@ -91,7 +91,7 @@ export const POLICY_RULES: PolicyRule[] = [
 
       return makeDecision(
         'launch_docs',
-        [],
+        c.docsPackets ?? [],
         'docs',
         `${c.verifiedCount} packets verified, docs packet ready`,
       );
@@ -118,7 +118,7 @@ export const POLICY_RULES: PolicyRule[] = [
     },
   },
 
-  // Rule 4b: Verifier-analysis after retry failure
+  // Rule 4b: Verifier-analysis once retries reach MAX_RETRIES (before escalation)
   {
     id: 'rule_4b_verifier_analysis',
     name: 'Launch verifier-analysis after retry',
@@ -127,6 +127,7 @@ export const POLICY_RULES: PolicyRule[] = [
     evaluate: (c, e) => {
       if (c.failureClass !== 'deterministic') return null;
       if (c.retryCount < MAX_RETRIES) return null;
+      if (c.retryCount > MAX_RETRIES || c.verifierAnalysisRun) return null;
 
       return makeDecision(
         'launch_verifier',

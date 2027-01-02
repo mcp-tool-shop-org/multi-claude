@@ -49,6 +49,10 @@ export class QueueStore {
     migrateQueueSchema(this.db);
   }
 
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
+  }
+
   // ── Brief persistence ──────────────────────────────────────────
 
   insertBrief(brief: DecisionBrief): void {
@@ -134,6 +138,32 @@ export class QueueStore {
     ).get(queueItemId) as Record<string, unknown> | undefined;
 
     return row ? this.rowToQueueItem(row) : null;
+  }
+
+  /**
+   * Batch lookup of queue items by ID in chunked IN queries.
+   */
+  getQueueItemsBatch(queueItemIds: string[], chunkSize: number = 500): Map<string, QueueItem> {
+    const result = new Map<string, QueueItem>();
+    if (queueItemIds.length === 0) return result;
+
+    const uniqueIds = [...new Set(queueItemIds)];
+    const safeChunk = Math.max(1, Math.min(500, Math.floor(chunkSize)));
+
+    for (let i = 0; i < uniqueIds.length; i += safeChunk) {
+      const chunk = uniqueIds.slice(i, i + safeChunk);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db.prepare(
+        `SELECT * FROM decision_queue_items WHERE queue_item_id IN (${placeholders})`,
+      ).all(...chunk) as Record<string, unknown>[];
+
+      for (const row of rows) {
+        const item = this.rowToQueueItem(row);
+        result.set(item.queueItemId, item);
+      }
+    }
+
+    return result;
   }
 
   /**

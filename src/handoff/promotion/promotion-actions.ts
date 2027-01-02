@@ -128,71 +128,73 @@ export function createCandidate(
 ): CreateCandidateResult | CreateCandidateError {
   const scope = input.scope ?? 'global';
 
-  // Resolve calibration report
-  const report = calibrationStore.getReport(input.calibrationReportId);
-  if (!report) {
-    return { ok: false, error: `Calibration report '${input.calibrationReportId}' not found`, code: 'report_not_found' };
-  }
+  return promotionStore.transaction((): CreateCandidateResult | CreateCandidateError => {
+    // Resolve calibration report
+    const report = calibrationStore.getReport(input.calibrationReportId);
+    if (!report) {
+      return { ok: false, error: `Calibration report '${input.calibrationReportId}' not found`, code: 'report_not_found' };
+    }
 
-  // Find adjustments to apply
-  const selectedAdjustments = report.adjustments.filter(
-    a => input.adjustmentIds.includes(a.adjustmentId),
-  );
-  if (selectedAdjustments.length === 0) {
-    return { ok: false, error: 'No matching adjustments found in calibration report', code: 'no_adjustments' };
-  }
+    // Find adjustments to apply
+    const selectedAdjustments = report.adjustments.filter(
+      a => input.adjustmentIds.includes(a.adjustmentId),
+    );
+    if (selectedAdjustments.length === 0) {
+      return { ok: false, error: 'No matching adjustments found in calibration report', code: 'no_adjustments' };
+    }
 
-  // Resolve baseline policy
-  const baseline = resolveActivePolicy(policyStore, scope);
-  if (!baseline.policySetId) {
-    return { ok: false, error: 'No active baseline policy to compare against', code: 'no_baseline' };
-  }
+    // Resolve baseline policy
+    const baseline = resolveActivePolicy(policyStore, scope);
+    if (!baseline.policySetId) {
+      return { ok: false, error: 'No active baseline policy to compare against', code: 'no_baseline' };
+    }
 
-  // Apply adjustments to baseline content
-  const candidateContent = applyAdjustments(baseline.content, selectedAdjustments);
+    // Apply adjustments to baseline content
+    const candidateContent = applyAdjustments(baseline.content, selectedAdjustments);
 
-  // Create candidate policy set
-  const createResult = createPolicySet(policyStore, {
-    content: candidateContent,
-    scope,
-    reason: `Candidate from calibration ${input.calibrationReportId}: ${input.reason}`,
-    actor: input.actor,
+    // Create candidate policy set
+    const createResult = createPolicySet(policyStore, {
+      content: candidateContent,
+      scope,
+      reason: `Candidate from calibration ${input.calibrationReportId}: ${input.reason}`,
+      actor: input.actor,
+    });
+
+    if (!createResult.ok) {
+      return { ok: false, error: `Failed to create candidate policy: ${createResult.error}`, code: 'policy_create_failed' };
+    }
+
+    const now = nowISO();
+    const promotion: PromotionRecord = {
+      promotionId: generateId('promo'),
+      proposalIds: selectedAdjustments.map(a => a.adjustmentId),
+      sourceCalibrationReportId: input.calibrationReportId,
+      candidatePolicySetId: createResult.policySet.policySetId,
+      baselinePolicySetId: baseline.policySetId,
+      scope,
+      status: 'draft',
+      trialScope: null,
+      createdAt: now,
+      trialStartedAt: null,
+      trialEndedAt: null,
+      decisionAt: null,
+      createdBy: input.actor,
+    };
+
+    promotionStore.insertPromotion(promotion);
+    promotionStore.insertEvent({
+      promotionId: promotion.promotionId,
+      kind: 'created',
+      fromStatus: null,
+      toStatus: 'draft',
+      reason: input.reason,
+      actor: input.actor,
+      detail: JSON.stringify({ adjustmentIds: input.adjustmentIds }),
+      createdAt: now,
+    });
+
+    return { ok: true, promotion, candidatePolicySetId: createResult.policySet.policySetId };
   });
-
-  if (!createResult.ok) {
-    return { ok: false, error: `Failed to create candidate policy: ${createResult.error}`, code: 'policy_create_failed' };
-  }
-
-  const now = nowISO();
-  const promotion: PromotionRecord = {
-    promotionId: generateId('promo'),
-    proposalIds: selectedAdjustments.map(a => a.adjustmentId),
-    sourceCalibrationReportId: input.calibrationReportId,
-    candidatePolicySetId: createResult.policySet.policySetId,
-    baselinePolicySetId: baseline.policySetId,
-    scope,
-    status: 'draft',
-    trialScope: null,
-    createdAt: now,
-    trialStartedAt: null,
-    trialEndedAt: null,
-    decisionAt: null,
-    createdBy: input.actor,
-  };
-
-  promotionStore.insertPromotion(promotion);
-  promotionStore.insertEvent({
-    promotionId: promotion.promotionId,
-    kind: 'created',
-    fromStatus: null,
-    toStatus: 'draft',
-    reason: input.reason,
-    actor: input.actor,
-    detail: JSON.stringify({ adjustmentIds: input.adjustmentIds }),
-    createdAt: now,
-  });
-
-  return { ok: true, promotion, candidatePolicySetId: createResult.policySet.policySetId };
 }
 
 // ── 2. Validate candidate ───────────────────────────────────────────
@@ -206,48 +208,50 @@ export function validateCandidate(
   promotionId: string,
   actor: string,
 ): ValidateCandidateResult | ValidateCandidateError {
-  const promo = promotionStore.getPromotion(promotionId);
-  if (!promo) {
-    return { ok: false, error: `Promotion '${promotionId}' not found`, code: 'not_found' };
-  }
-  if (promo.status !== 'draft') {
-    return { ok: false, error: `Cannot validate promotion in status '${promo.status}'`, code: 'invalid_status' };
-  }
+  return promotionStore.transaction((): ValidateCandidateResult | ValidateCandidateError => {
+    const promo = promotionStore.getPromotion(promotionId);
+    if (!promo) {
+      return { ok: false, error: `Promotion '${promotionId}' not found`, code: 'not_found' };
+    }
+    if (promo.status !== 'draft') {
+      return { ok: false, error: `Cannot validate promotion in status '${promo.status}'`, code: 'invalid_status' };
+    }
 
-  const ps = policyStore.getPolicySet(promo.candidatePolicySetId);
-  if (!ps) {
-    return { ok: false, error: 'Candidate policy set not found', code: 'not_found' };
-  }
+    const ps = policyStore.getPolicySet(promo.candidatePolicySetId);
+    if (!ps) {
+      return { ok: false, error: 'Candidate policy set not found', code: 'not_found' };
+    }
 
-  const validation = validatePolicy(ps.content);
-  if (!validation.valid) {
-    return {
-      ok: false,
-      error: `Candidate validation failed: ${validation.errors.join('; ')}`,
-      code: 'validation_failed',
-    };
-  }
+    const validation = validatePolicy(ps.content);
+    if (!validation.valid) {
+      return {
+        ok: false,
+        error: `Candidate validation failed: ${validation.errors.join('; ')}`,
+        code: 'validation_failed',
+      };
+    }
 
-  const now = nowISO();
-  promotionStore.updateStatus(promotionId, { status: 'ready_for_trial' });
-  promotionStore.insertEvent({
-    promotionId,
-    kind: 'validated',
-    fromStatus: 'draft',
-    toStatus: 'ready_for_trial',
-    reason: 'Candidate policy passed validation',
-    actor,
-    detail: null,
-    createdAt: now,
+    const now = nowISO();
+    promotionStore.updateStatus(promotionId, { status: 'ready_for_trial' });
+    promotionStore.insertEvent({
+      promotionId,
+      kind: 'validated',
+      fromStatus: 'draft',
+      toStatus: 'ready_for_trial',
+      reason: 'Candidate policy passed validation',
+      actor,
+      detail: null,
+      createdAt: now,
+    });
+
+    return { ok: true, promotion: { ...promo, status: 'ready_for_trial' } };
   });
-
-  return { ok: true, promotion: { ...promo, status: 'ready_for_trial' } };
 }
 
 // ── 3. Start trial ──────────────────────────────────────────────────
 
 /**
- * Start a scoped trial of the candidate policy.
+ * Start a scoped trial of the candidate policy atomically.
  */
 export function startTrial(
   promotionStore: PromotionStore,
@@ -259,61 +263,63 @@ export function startTrial(
     reason: string;
   },
 ): StartTrialResult | StartTrialError {
-  const promo = promotionStore.getPromotion(input.promotionId);
-  if (!promo) {
-    return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
-  }
-  if (promo.status !== 'ready_for_trial') {
-    return { ok: false, error: `Cannot start trial in status '${promo.status}'`, code: 'invalid_status' };
-  }
+  return promotionStore.transaction((): StartTrialResult | StartTrialError => {
+    const promo = promotionStore.getPromotion(input.promotionId);
+    if (!promo) {
+      return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
+    }
+    if (promo.status !== 'ready_for_trial') {
+      return { ok: false, error: `Cannot start trial in status '${promo.status}'`, code: 'invalid_status' };
+    }
 
-  // Check for conflicting active trials in same scope
-  const activeTrials = promotionStore.getActiveTrials(promo.scope);
-  if (activeTrials.length > 0) {
-    return {
-      ok: false,
-      error: `Active trial already exists for scope '${promo.scope}': ${activeTrials[0]!.promotionId}`,
-      code: 'active_trial_exists',
-    };
-  }
+    // Check for conflicting active trials in same scope
+    const activeTrials = promotionStore.getActiveTrials(promo.scope);
+    if (activeTrials.length > 0) {
+      return {
+        ok: false,
+        error: `Active trial already exists for scope '${promo.scope}': ${activeTrials[0]!.promotionId}`,
+        code: 'active_trial_exists',
+      };
+    }
 
-  // Activate candidate policy for trial
-  const activateResult = activatePolicy(policyStore, {
-    policySetId: promo.candidatePolicySetId,
-    actor: input.actor,
-    reason: `Trial activation for promotion ${promo.promotionId}`,
-  });
+    // Activate candidate policy for trial
+    const activateResult = activatePolicy(policyStore, {
+      policySetId: promo.candidatePolicySetId,
+      actor: input.actor,
+      reason: `Trial activation for promotion ${promo.promotionId}`,
+    });
 
-  if (!activateResult.ok) {
-    return { ok: false, error: `Failed to activate candidate: ${activateResult.error}`, code: 'invalid_status' };
-  }
+    if (!activateResult.ok) {
+      return { ok: false, error: `Failed to activate candidate: ${activateResult.error}`, code: 'invalid_status' };
+    }
 
-  const now = nowISO();
-  promotionStore.updateStatus(input.promotionId, {
-    status: 'trial_active',
-    trialScope: input.trialScope,
-    trialStartedAt: now,
-  });
-  promotionStore.insertEvent({
-    promotionId: input.promotionId,
-    kind: 'trial_started',
-    fromStatus: 'ready_for_trial',
-    toStatus: 'trial_active',
-    reason: input.reason,
-    actor: input.actor,
-    detail: JSON.stringify(input.trialScope),
-    createdAt: now,
-  });
-
-  return {
-    ok: true,
-    promotion: {
-      ...promo,
+    const now = nowISO();
+    promotionStore.updateStatus(input.promotionId, {
       status: 'trial_active',
       trialScope: input.trialScope,
       trialStartedAt: now,
-    },
-  };
+    });
+    promotionStore.insertEvent({
+      promotionId: input.promotionId,
+      kind: 'trial_started',
+      fromStatus: 'ready_for_trial',
+      toStatus: 'trial_active',
+      reason: input.reason,
+      actor: input.actor,
+      detail: JSON.stringify(input.trialScope),
+      createdAt: now,
+    });
+
+    return {
+      ok: true,
+      promotion: {
+        ...promo,
+        status: 'trial_active',
+        trialScope: input.trialScope,
+        trialStartedAt: now,
+      },
+    };
+  });
 }
 
 // ── 4. Stop trial ───────────────────────────────────────────────────
@@ -329,34 +335,36 @@ export function stopTrial(
     reason: string;
   },
 ): StopTrialResult | StopTrialError {
-  const promo = promotionStore.getPromotion(input.promotionId);
-  if (!promo) {
-    return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
-  }
-  if (promo.status !== 'trial_active') {
-    return { ok: false, error: `Cannot stop trial in status '${promo.status}'`, code: 'invalid_status' };
-  }
+  return promotionStore.transaction((): StopTrialResult | StopTrialError => {
+    const promo = promotionStore.getPromotion(input.promotionId);
+    if (!promo) {
+      return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
+    }
+    if (promo.status !== 'trial_active') {
+      return { ok: false, error: `Cannot stop trial in status '${promo.status}'`, code: 'invalid_status' };
+    }
 
-  const now = nowISO();
-  promotionStore.updateStatus(input.promotionId, {
-    status: 'trial_completed',
-    trialEndedAt: now,
-  });
-  promotionStore.insertEvent({
-    promotionId: input.promotionId,
-    kind: 'trial_stopped',
-    fromStatus: 'trial_active',
-    toStatus: 'trial_completed',
-    reason: input.reason,
-    actor: input.actor,
-    detail: null,
-    createdAt: now,
-  });
+    const now = nowISO();
+    promotionStore.updateStatus(input.promotionId, {
+      status: 'trial_completed',
+      trialEndedAt: now,
+    });
+    promotionStore.insertEvent({
+      promotionId: input.promotionId,
+      kind: 'trial_stopped',
+      fromStatus: 'trial_active',
+      toStatus: 'trial_completed',
+      reason: input.reason,
+      actor: input.actor,
+      detail: null,
+      createdAt: now,
+    });
 
-  return {
-    ok: true,
-    promotion: { ...promo, status: 'trial_completed', trialEndedAt: now },
-  };
+    return {
+      ok: true,
+      promotion: { ...promo, status: 'trial_completed', trialEndedAt: now },
+    };
+  });
 }
 
 // ── 5. Compare trial outcomes ───────────────────────────────────────
@@ -372,79 +380,81 @@ export function compareTrialOutcomes(
     rules?: PromotionEligibilityRules;
   },
 ): CompareResult | CompareError {
-  const promo = promotionStore.getPromotion(input.promotionId);
-  if (!promo) {
-    return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
-  }
-  if (promo.status !== 'trial_completed' && promo.status !== 'trial_active') {
-    return { ok: false, error: `Cannot compare in status '${promo.status}'`, code: 'invalid_status' };
-  }
+  return promotionStore.transaction((): CompareResult | CompareError => {
+    const promo = promotionStore.getPromotion(input.promotionId);
+    if (!promo) {
+      return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
+    }
+    if (promo.status !== 'trial_completed' && promo.status !== 'trial_active') {
+      return { ok: false, error: `Cannot compare in status '${promo.status}'`, code: 'invalid_status' };
+    }
 
-  const rules = input.rules ?? DEFAULT_PROMOTION_RULES;
+    const rules = input.rules ?? DEFAULT_PROMOTION_RULES;
 
-  // Gather candidate outcomes
-  const candidateOutcomes = outcomeStore.listOutcomes({
-    policySetId: promo.candidatePolicySetId,
-    status: 'closed',
-  });
+    // Gather candidate outcomes
+    const candidateOutcomes = outcomeStore.listOutcomes({
+      policySetId: promo.candidatePolicySetId,
+      status: 'closed',
+    });
 
-  // Gather baseline outcomes
-  const baselineOutcomes = outcomeStore.listOutcomes({
-    policySetId: promo.baselinePolicySetId,
-    status: 'closed',
-  });
+    // Gather baseline outcomes
+    const baselineOutcomes = outcomeStore.listOutcomes({
+      policySetId: promo.baselinePolicySetId,
+      status: 'closed',
+    });
 
-  const candidateMetrics = computeMetrics(candidateOutcomes);
-  const baselineMetrics = computeMetrics(baselineOutcomes);
+    const candidateMetrics = computeMetrics(candidateOutcomes);
+    const baselineMetrics = computeMetrics(baselineOutcomes);
 
-  // Check minimum evidence
-  if (candidateMetrics.closedOutcomes < rules.minCandidateOutcomes ||
-      baselineMetrics.closedOutcomes < rules.minBaselineOutcomes) {
+    // Check minimum evidence
+    if (candidateMetrics.closedOutcomes < rules.minCandidateOutcomes ||
+        baselineMetrics.closedOutcomes < rules.minBaselineOutcomes) {
+      const comparison = buildComparison(
+        promo, candidateMetrics, baselineMetrics,
+        'insufficient_evidence',
+        `Insufficient data: candidate ${candidateMetrics.closedOutcomes} (need ${rules.minCandidateOutcomes}), baseline ${baselineMetrics.closedOutcomes} (need ${rules.minBaselineOutcomes})`,
+      );
+      promotionStore.insertComparison(comparison);
+      recordComparisonEvent(promotionStore, promo, comparison);
+      return { ok: true, comparison };
+    }
+
+    // Compute diffs
+    const diffs = computeDiffs(candidateMetrics, baselineMetrics);
+
+    // Determine verdict
+    const { verdict, reason } = determineVerdict(candidateMetrics, baselineMetrics, diffs, rules);
+
     const comparison = buildComparison(
-      promo, candidateMetrics, baselineMetrics,
-      'insufficient_evidence',
-      `Insufficient data: candidate ${candidateMetrics.closedOutcomes} (need ${rules.minCandidateOutcomes}), baseline ${baselineMetrics.closedOutcomes} (need ${rules.minBaselineOutcomes})`,
+      promo, candidateMetrics, baselineMetrics, verdict, reason,
     );
     promotionStore.insertComparison(comparison);
     recordComparisonEvent(promotionStore, promo, comparison);
+
+    // Update status if promotion eligible
+    if (verdict === 'candidate_better' || verdict === 'no_significant_diff') {
+      const now = nowISO();
+      promotionStore.updateStatus(promo.promotionId, { status: 'promotion_eligible' });
+      promotionStore.insertEvent({
+        promotionId: promo.promotionId,
+        kind: 'promotion_eligible',
+        fromStatus: promo.status,
+        toStatus: 'promotion_eligible',
+        reason: `Comparison verdict: ${verdict}`,
+        actor: 'system',
+        detail: null,
+        createdAt: now,
+      });
+    }
+
     return { ok: true, comparison };
-  }
-
-  // Compute diffs
-  const diffs = computeDiffs(candidateMetrics, baselineMetrics);
-
-  // Determine verdict
-  const { verdict, reason } = determineVerdict(candidateMetrics, baselineMetrics, diffs, rules);
-
-  const comparison = buildComparison(
-    promo, candidateMetrics, baselineMetrics, verdict, reason,
-  );
-  promotionStore.insertComparison(comparison);
-  recordComparisonEvent(promotionStore, promo, comparison);
-
-  // Update status if promotion eligible
-  if (verdict === 'candidate_better' || verdict === 'no_significant_diff') {
-    const now = nowISO();
-    promotionStore.updateStatus(promo.promotionId, { status: 'promotion_eligible' });
-    promotionStore.insertEvent({
-      promotionId: promo.promotionId,
-      kind: 'promotion_eligible',
-      fromStatus: promo.status,
-      toStatus: 'promotion_eligible',
-      reason: `Comparison verdict: ${verdict}`,
-      actor: 'system',
-      detail: null,
-      createdAt: now,
-    });
-  }
-
-  return { ok: true, comparison };
+  });
 }
 
 // ── 6. Promote candidate ────────────────────────────────────────────
 
 /**
- * Promote candidate policy — make it the active policy.
+ * Promote candidate policy — make it the active policy atomically.
  */
 export function promoteCandidate(
   promotionStore: PromotionStore,
@@ -455,53 +465,55 @@ export function promoteCandidate(
     reason: string;
   },
 ): PromoteResult | PromoteError {
-  const promo = promotionStore.getPromotion(input.promotionId);
-  if (!promo) {
-    return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
-  }
-  if (promo.status !== 'promotion_eligible') {
-    return { ok: false, error: `Cannot promote in status '${promo.status}'`, code: 'invalid_status' };
-  }
-
-  // Must have comparison evidence
-  const comparison = promotionStore.getLatestComparison(promo.promotionId);
-  if (!comparison) {
-    return { ok: false, error: 'No comparison evidence for promotion', code: 'no_comparison' };
-  }
-  if (comparison.verdict === 'candidate_worse' || comparison.verdict === 'insufficient_evidence') {
-    return { ok: false, error: `Cannot promote with verdict '${comparison.verdict}'`, code: 'not_eligible' };
-  }
-
-  // Activate candidate policy (may already be active from trial)
-  const active = resolveActivePolicy(policyStore, promo.scope);
-  if (active.policySetId !== promo.candidatePolicySetId) {
-    const activateResult = activatePolicy(policyStore, {
-      policySetId: promo.candidatePolicySetId,
-      actor: input.actor,
-      reason: `Promotion ${promo.promotionId}: ${input.reason}`,
-    });
-    if (!activateResult.ok) {
-      return { ok: false, error: `Failed to activate: ${activateResult.error}`, code: 'activate_failed' };
+  return promotionStore.transaction((): PromoteResult | PromoteError => {
+    const promo = promotionStore.getPromotion(input.promotionId);
+    if (!promo) {
+      return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
     }
-  }
+    if (promo.status !== 'promotion_eligible') {
+      return { ok: false, error: `Cannot promote in status '${promo.status}'`, code: 'invalid_status' };
+    }
 
-  const now = nowISO();
-  promotionStore.updateStatus(promo.promotionId, {
-    status: 'promoted',
-    decisionAt: now,
-  });
-  promotionStore.insertEvent({
-    promotionId: promo.promotionId,
-    kind: 'promoted',
-    fromStatus: 'promotion_eligible',
-    toStatus: 'promoted',
-    reason: input.reason,
-    actor: input.actor,
-    detail: JSON.stringify({ comparisonId: comparison.comparisonId }),
-    createdAt: now,
-  });
+    // Must have comparison evidence
+    const comparison = promotionStore.getLatestComparison(promo.promotionId);
+    if (!comparison) {
+      return { ok: false, error: 'No comparison evidence for promotion', code: 'no_comparison' };
+    }
+    if (comparison.verdict === 'candidate_worse' || comparison.verdict === 'insufficient_evidence') {
+      return { ok: false, error: `Cannot promote with verdict '${comparison.verdict}'`, code: 'not_eligible' };
+    }
 
-  return { ok: true, promotion: { ...promo, status: 'promoted', decisionAt: now } };
+    // Activate candidate policy (may already be active from trial)
+    const active = resolveActivePolicy(policyStore, promo.scope);
+    if (active.policySetId !== promo.candidatePolicySetId) {
+      const activateResult = activatePolicy(policyStore, {
+        policySetId: promo.candidatePolicySetId,
+        actor: input.actor,
+        reason: `Promotion ${promo.promotionId}: ${input.reason}`,
+      });
+      if (!activateResult.ok) {
+        return { ok: false, error: `Failed to activate: ${activateResult.error}`, code: 'activate_failed' };
+      }
+    }
+
+    const now = nowISO();
+    promotionStore.updateStatus(promo.promotionId, {
+      status: 'promoted',
+      decisionAt: now,
+    });
+    promotionStore.insertEvent({
+      promotionId: promo.promotionId,
+      kind: 'promoted',
+      fromStatus: 'promotion_eligible',
+      toStatus: 'promoted',
+      reason: input.reason,
+      actor: input.actor,
+      detail: JSON.stringify({ comparisonId: comparison.comparisonId }),
+      createdAt: now,
+    });
+
+    return { ok: true, promotion: { ...promo, status: 'promoted', decisionAt: now } };
+  });
 }
 
 // ── 7. Rollback candidate ───────────────────────────────────────────
@@ -562,56 +574,58 @@ export function rollbackCandidate(
     reason: string;
   },
 ): RollbackResult | RollbackError {
-  const promo = promotionStore.getPromotion(input.promotionId);
-  if (!promo) {
-    return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
-  }
+  return promotionStore.transaction((): RollbackResult | RollbackError => {
+    const promo = promotionStore.getPromotion(input.promotionId);
+    if (!promo) {
+      return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
+    }
 
-  const rollbackableStatuses: PromotionStatus[] = [
-    'trial_active', 'trial_completed', 'promotion_eligible',
-  ];
-  if (!rollbackableStatuses.includes(promo.status)) {
-    return { ok: false, error: `Cannot rollback in status '${promo.status}'`, code: 'invalid_status' };
-  }
+    const rollbackableStatuses: PromotionStatus[] = [
+      'trial_active', 'trial_completed', 'promotion_eligible',
+    ];
+    if (!rollbackableStatuses.includes(promo.status)) {
+      return { ok: false, error: `Cannot rollback in status '${promo.status}'`, code: 'invalid_status' };
+    }
 
-  const restored = restoreBaselinePolicy(
-    policyStore,
-    promo,
-    input.actor,
-    `Rollback promotion ${promo.promotionId}: ${input.reason}`,
-  );
-  if (!restored.ok) {
-    return {
-      ok: false,
-      error: `Failed to restore baseline policy: ${restored.error}`,
-      code: 'restore_failed',
-    };
-  }
+    const restored = restoreBaselinePolicy(
+      policyStore,
+      promo,
+      input.actor,
+      `Rollback promotion ${promo.promotionId}: ${input.reason}`,
+    );
+    if (!restored.ok) {
+      return {
+        ok: false,
+        error: `Failed to restore baseline policy: ${restored.error}`,
+        code: 'restore_failed',
+      };
+    }
 
-  const now = nowISO();
-  promotionStore.updateStatus(promo.promotionId, {
-    status: 'rolled_back',
-    trialEndedAt: promo.trialEndedAt ?? now,
-    decisionAt: now,
+    const now = nowISO();
+    promotionStore.updateStatus(promo.promotionId, {
+      status: 'rolled_back',
+      trialEndedAt: promo.trialEndedAt ?? now,
+      decisionAt: now,
+    });
+    promotionStore.insertEvent({
+      promotionId: promo.promotionId,
+      kind: 'rolled_back',
+      fromStatus: promo.status,
+      toStatus: 'rolled_back',
+      reason: input.reason,
+      actor: input.actor,
+      detail: null,
+      createdAt: now,
+    });
+
+    return { ok: true, promotion: { ...promo, status: 'rolled_back', trialEndedAt: promo.trialEndedAt ?? now, decisionAt: now } };
   });
-  promotionStore.insertEvent({
-    promotionId: promo.promotionId,
-    kind: 'rolled_back',
-    fromStatus: promo.status,
-    toStatus: 'rolled_back',
-    reason: input.reason,
-    actor: input.actor,
-    detail: null,
-    createdAt: now,
-  });
-
-  return { ok: true, promotion: { ...promo, status: 'rolled_back', trialEndedAt: promo.trialEndedAt ?? now, decisionAt: now } };
 }
 
 // ── 8. Reject candidate ─────────────────────────────────────────────
 
 /**
- * Reject candidate without trial or after comparison.
+ * Reject candidate without trial or after comparison atomically.
  * When a trial has already started, restores the baseline policy in `policyStore`
  * before recording rejection (failing closed if baseline cannot be restored).
  */
@@ -624,62 +638,64 @@ export function rejectCandidate(
   },
   policyStore?: PolicyStore,
 ): RollbackResult | RollbackError {
-  const promo = promotionStore.getPromotion(input.promotionId);
-  if (!promo) {
-    return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
-  }
-
-  if (TERMINAL_PROMOTION_STATUSES.includes(promo.status)) {
-    return { ok: false, error: `Cannot reject in terminal status '${promo.status}'`, code: 'invalid_status' };
-  }
-
-  const trialStartedStatuses: PromotionStatus[] = [
-    'trial_active', 'trial_completed', 'promotion_eligible',
-  ];
-  if (trialStartedStatuses.includes(promo.status)) {
-    if (!policyStore) {
-      return {
-        ok: false,
-        error: `Cannot reject post-trial promotion '${promo.promotionId}' without policyStore to restore baseline policy '${promo.baselinePolicySetId}'`,
-        code: 'restore_failed',
-      };
+  return promotionStore.transaction((): RollbackResult | RollbackError => {
+    const promo = promotionStore.getPromotion(input.promotionId);
+    if (!promo) {
+      return { ok: false, error: `Promotion '${input.promotionId}' not found`, code: 'not_found' };
     }
-    const restored = restoreBaselinePolicy(
-      policyStore,
-      promo,
-      input.actor,
-      `Reject promotion ${promo.promotionId}: ${input.reason}`,
-    );
-    if (!restored.ok) {
-      return {
-        ok: false,
-        error: `Failed to restore baseline policy on reject: ${restored.error}`,
-        code: 'restore_failed',
-      };
+
+    if (TERMINAL_PROMOTION_STATUSES.includes(promo.status)) {
+      return { ok: false, error: `Cannot reject in terminal status '${promo.status}'`, code: 'invalid_status' };
     }
-  }
 
-  const now = nowISO();
-  const trialEndedAt = trialStartedStatuses.includes(promo.status)
-    ? (promo.trialEndedAt ?? now)
-    : (promo.trialEndedAt ?? undefined);
-  promotionStore.updateStatus(promo.promotionId, {
-    status: 'rejected',
-    trialEndedAt,
-    decisionAt: now,
-  });
-  promotionStore.insertEvent({
-    promotionId: promo.promotionId,
-    kind: 'rejected',
-    fromStatus: promo.status,
-    toStatus: 'rejected',
-    reason: input.reason,
-    actor: input.actor,
-    detail: null,
-    createdAt: now,
-  });
+    const trialStartedStatuses: PromotionStatus[] = [
+      'trial_active', 'trial_completed', 'promotion_eligible',
+    ];
+    if (trialStartedStatuses.includes(promo.status)) {
+      if (!policyStore) {
+        return {
+          ok: false,
+          error: `Cannot reject post-trial promotion '${promo.promotionId}' without policyStore to restore baseline policy '${promo.baselinePolicySetId}'`,
+          code: 'restore_failed',
+        };
+      }
+      const restored = restoreBaselinePolicy(
+        policyStore,
+        promo,
+        input.actor,
+        `Reject promotion ${promo.promotionId}: ${input.reason}`,
+      );
+      if (!restored.ok) {
+        return {
+          ok: false,
+          error: `Failed to restore baseline policy on reject: ${restored.error}`,
+          code: 'restore_failed',
+        };
+      }
+    }
 
-  return { ok: true, promotion: { ...promo, status: 'rejected', trialEndedAt: trialEndedAt ?? null, decisionAt: now } };
+    const now = nowISO();
+    const trialEndedAt = trialStartedStatuses.includes(promo.status)
+      ? (promo.trialEndedAt ?? now)
+      : (promo.trialEndedAt ?? undefined);
+    promotionStore.updateStatus(promo.promotionId, {
+      status: 'rejected',
+      trialEndedAt,
+      decisionAt: now,
+    });
+    promotionStore.insertEvent({
+      promotionId: promo.promotionId,
+      kind: 'rejected',
+      fromStatus: promo.status,
+      toStatus: 'rejected',
+      reason: input.reason,
+      actor: input.actor,
+      detail: null,
+      createdAt: now,
+    });
+
+    return { ok: true, promotion: { ...promo, status: 'rejected', trialEndedAt: trialEndedAt ?? null, decisionAt: now } };
+  });
 }
 
 // ── Internal helpers ────────────────────────────────────────────────

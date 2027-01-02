@@ -52,7 +52,8 @@ export function handoffInterveneCommand(): Command {
           } else {
             console.error(`Intervention failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -97,7 +98,8 @@ export function handoffResolveInterventionCommand(): Command {
           } else {
             console.error(`Resolve failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

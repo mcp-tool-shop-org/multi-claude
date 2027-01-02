@@ -37,7 +37,8 @@ export function handoffEscalateCommand(): Command {
           } else {
             console.error(`Escalate failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

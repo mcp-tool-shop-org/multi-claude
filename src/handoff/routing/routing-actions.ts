@@ -113,21 +113,23 @@ export function createInitialRoute(
     updatedAt: now,
   };
 
-  routingStore.insertRoute(route);
+  return routingStore.transaction(() => {
+    routingStore.insertRoute(route);
 
-  routingStore.insertEvent({
-    routeId: route.routeId,
-    queueItemId: item.queueItemId,
-    kind: 'routed',
-    toLane: lane,
-    toTarget: target ?? undefined,
-    reasonCode: 'initial_derivation',
-    reason: route.reason,
-    actor,
-    createdAt: now,
+    routingStore.insertEvent({
+      routeId: route.routeId,
+      queueItemId: item.queueItemId,
+      kind: 'routed',
+      toLane: lane,
+      toTarget: target ?? undefined,
+      reasonCode: 'initial_derivation',
+      reason: route.reason,
+      actor,
+      createdAt: now,
+    });
+
+    return route;
   });
-
-  return route;
 }
 
 // ── Reroute ─────────────────────────────────────────────────────────
@@ -150,62 +152,64 @@ export function rerouteItem(
 ): RouteResult | RoutingError {
   const { queueItemId, toLane, reasonCode, reason, actor, target } = input;
 
-  const item = queueStore.getQueueItem(queueItemId);
-  if (!item) {
-    return { ok: false, error: `Queue item '${queueItemId}' not found`, code: 'item_not_found' };
-  }
+  return routingStore.transaction((): RouteResult | RoutingError => {
+    const item = queueStore.getQueueItem(queueItemId);
+    if (!item) {
+      return { ok: false, error: `Queue item '${queueItemId}' not found`, code: 'item_not_found' };
+    }
 
-  if (TERMINAL_STATUSES.has(item.status)) {
-    return { ok: false, error: `Queue item is in terminal state '${item.status}'`, code: 'item_terminal' };
-  }
+    if (TERMINAL_STATUSES.has(item.status)) {
+      return { ok: false, error: `Queue item is in terminal state '${item.status}'`, code: 'item_terminal' };
+    }
 
-  const currentRoute = routingStore.getActiveRoute(queueItemId);
+    const currentRoute = routingStore.getActiveRoute(queueItemId);
 
-  // Check same-lane (no-op reroute)
-  if (currentRoute && currentRoute.lane === toLane && !target) {
-    return { ok: false, error: `Item is already in '${toLane}' lane`, code: 'same_lane' };
-  }
+    // Check same-lane (no-op reroute)
+    if (currentRoute && currentRoute.lane === toLane && !target) {
+      return { ok: false, error: `Item is already in '${toLane}' lane`, code: 'same_lane' };
+    }
 
-  const now = nowISO();
-  const fromLane = currentRoute?.lane;
-  const fromTarget = currentRoute?.assignedTarget ?? undefined;
+    const now = nowISO();
+    const fromLane = currentRoute?.lane;
+    const fromTarget = currentRoute?.assignedTarget ?? undefined;
 
-  // Supersede current route
-  if (currentRoute) {
-    routingStore.updateRouteStatus(currentRoute.routeId, 'rerouted');
-  }
+    // Supersede current route
+    if (currentRoute) {
+      routingStore.updateRouteStatus(currentRoute.routeId, 'rerouted');
+    }
 
-  // Create new route
-  const newRoute: Route = {
-    routeId: generateId('rt'),
-    queueItemId,
-    lane: toLane,
-    assignedTarget: target ?? resolveDefaultTarget(item, toLane),
-    status: 'active',
-    reasonCode,
-    reason,
-    routedBy: actor,
-    routedAt: now,
-    updatedAt: now,
-  };
+    // Create new route
+    const newRoute: Route = {
+      routeId: generateId('rt'),
+      queueItemId,
+      lane: toLane,
+      assignedTarget: target ?? resolveDefaultTarget(item, toLane),
+      status: 'active',
+      reasonCode,
+      reason,
+      routedBy: actor,
+      routedAt: now,
+      updatedAt: now,
+    };
 
-  routingStore.insertRoute(newRoute);
+    routingStore.insertRoute(newRoute);
 
-  routingStore.insertEvent({
-    routeId: newRoute.routeId,
-    queueItemId,
-    kind: 'rerouted',
-    fromLane,
-    toLane,
-    fromTarget,
-    toTarget: newRoute.assignedTarget ?? undefined,
-    reasonCode,
-    reason,
-    actor,
-    createdAt: now,
+    routingStore.insertEvent({
+      routeId: newRoute.routeId,
+      queueItemId,
+      kind: 'rerouted',
+      fromLane,
+      toLane,
+      fromTarget,
+      toTarget: newRoute.assignedTarget ?? undefined,
+      reasonCode,
+      reason,
+      actor,
+      createdAt: now,
+    });
+
+    return { ok: true, route: newRoute };
   });
-
-  return { ok: true, route: newRoute };
 }
 
 // ── Assign / Unassign ───────────────────────────────────────────────
@@ -223,32 +227,34 @@ export function assignTarget(
 ): RouteResult | RoutingError {
   const { queueItemId, target, actor } = input;
 
-  const route = routingStore.getActiveRoute(queueItemId);
-  if (!route) {
-    return { ok: false, error: `No active route for '${queueItemId}'`, code: 'no_active_route' };
-  }
+  return routingStore.transaction((): RouteResult | RoutingError => {
+    const route = routingStore.getActiveRoute(queueItemId);
+    if (!route) {
+      return { ok: false, error: `No active route for '${queueItemId}'`, code: 'no_active_route' };
+    }
 
-  const now = nowISO();
-  const fromTarget = route.assignedTarget ?? undefined;
+    const now = nowISO();
+    const fromTarget = route.assignedTarget ?? undefined;
 
-  routingStore.updateRouteTarget(route.routeId, target);
+    routingStore.updateRouteTarget(route.routeId, target);
 
-  routingStore.insertEvent({
-    routeId: route.routeId,
-    queueItemId,
-    kind: 'assigned',
-    fromLane: route.lane,
-    toLane: route.lane,
-    fromTarget,
-    toTarget: target,
-    reasonCode: 'manual_assign',
-    reason: `Assigned to ${target}`,
-    actor,
-    createdAt: now,
+    routingStore.insertEvent({
+      routeId: route.routeId,
+      queueItemId,
+      kind: 'assigned',
+      fromLane: route.lane,
+      toLane: route.lane,
+      fromTarget,
+      toTarget: target,
+      reasonCode: 'manual_assign',
+      reason: `Assigned to ${target}`,
+      actor,
+      createdAt: now,
+    });
+
+    const updated = routingStore.getRoute(route.routeId)!;
+    return { ok: true, route: updated };
   });
-
-  const updated = routingStore.getRoute(route.routeId)!;
-  return { ok: true, route: updated };
 }
 
 /**
@@ -264,31 +270,33 @@ export function unassignTarget(
 ): RouteResult | RoutingError {
   const { queueItemId, actor, reason } = input;
 
-  const route = routingStore.getActiveRoute(queueItemId);
-  if (!route) {
-    return { ok: false, error: `No active route for '${queueItemId}'`, code: 'no_active_route' };
-  }
+  return routingStore.transaction((): RouteResult | RoutingError => {
+    const route = routingStore.getActiveRoute(queueItemId);
+    if (!route) {
+      return { ok: false, error: `No active route for '${queueItemId}'`, code: 'no_active_route' };
+    }
 
-  const now = nowISO();
-  const fromTarget = route.assignedTarget ?? undefined;
+    const now = nowISO();
+    const fromTarget = route.assignedTarget ?? undefined;
 
-  routingStore.updateRouteTarget(route.routeId, null);
+    routingStore.updateRouteTarget(route.routeId, null);
 
-  routingStore.insertEvent({
-    routeId: route.routeId,
-    queueItemId,
-    kind: 'unassigned',
-    fromLane: route.lane,
-    toLane: route.lane,
-    fromTarget,
-    reasonCode: 'manual_unassign',
-    reason,
-    actor,
-    createdAt: now,
+    routingStore.insertEvent({
+      routeId: route.routeId,
+      queueItemId,
+      kind: 'unassigned',
+      fromLane: route.lane,
+      toLane: route.lane,
+      fromTarget,
+      reasonCode: 'manual_unassign',
+      reason,
+      actor,
+      createdAt: now,
+    });
+
+    const updated = routingStore.getRoute(route.routeId)!;
+    return { ok: true, route: updated };
   });
-
-  const updated = routingStore.getRoute(route.routeId)!;
-  return { ok: true, route: updated };
 }
 
 // ── Automatic reroutes from queue state changes ─────────────────────
@@ -381,45 +389,50 @@ export function interruptStaleRoutes(
   routingStore: RoutingStore,
 ): number {
   const activeRoutes = routingStore.listRoutes({ activeOnly: true });
-  let count = 0;
-  const now = nowISO();
+  if (activeRoutes.length === 0) return 0;
 
-  for (const route of activeRoutes) {
-    const item = queueStore.getQueueItem(route.queueItemId);
-    if (!item) continue;
+  return routingStore.transaction(() => {
+    const itemsById = queueStore.getQueueItemsBatch(activeRoutes.map(r => r.queueItemId));
+    let count = 0;
+    const now = nowISO();
 
-    if (item.status === 'stale') {
-      routingStore.updateRouteStatus(route.routeId, 'interrupted');
-      routingStore.insertEvent({
-        routeId: route.routeId,
-        queueItemId: route.queueItemId,
-        kind: 'interrupted',
-        fromLane: route.lane,
-        toLane: route.lane,
-        reasonCode: 'stale_interrupt',
-        reason: 'Item became stale — route interrupted',
-        actor: 'system',
-        createdAt: now,
-      });
-      count++;
-    } else if (TERMINAL_STATUSES.has(item.status)) {
-      routingStore.updateRouteStatus(route.routeId, 'completed');
-      routingStore.insertEvent({
-        routeId: route.routeId,
-        queueItemId: route.queueItemId,
-        kind: 'completed',
-        fromLane: route.lane,
-        toLane: route.lane,
-        reasonCode: 'initial_derivation',
-        reason: `Item reached terminal state '${item.status}'`,
-        actor: 'system',
-        createdAt: now,
-      });
-      count++;
+    for (const route of activeRoutes) {
+      const item = itemsById.get(route.queueItemId);
+      if (!item) continue;
+
+      if (item.status === 'stale') {
+        routingStore.updateRouteStatus(route.routeId, 'interrupted');
+        routingStore.insertEvent({
+          routeId: route.routeId,
+          queueItemId: route.queueItemId,
+          kind: 'interrupted',
+          fromLane: route.lane,
+          toLane: route.lane,
+          reasonCode: 'stale_interrupt',
+          reason: 'Item became stale — route interrupted',
+          actor: 'system',
+          createdAt: now,
+        });
+        count++;
+      } else if (TERMINAL_STATUSES.has(item.status)) {
+        routingStore.updateRouteStatus(route.routeId, 'completed');
+        routingStore.insertEvent({
+          routeId: route.routeId,
+          queueItemId: route.queueItemId,
+          kind: 'completed',
+          fromLane: route.lane,
+          toLane: route.lane,
+          reasonCode: 'initial_derivation',
+          reason: `Item reached terminal state '${item.status}'`,
+          actor: 'system',
+          createdAt: now,
+        });
+        count++;
+      }
     }
-  }
 
-  return count;
+    return count;
+  });
 }
 
 // ── Aging / resurfacing ─────────────────────────────────────────────
@@ -436,42 +449,49 @@ export function resurfaceDeferredRoutes(
 ): number {
   const now = nowISO();
   const eligible = supervisorStore.findEligibleDeferred(now);
-  let count = 0;
+  if (eligible.length === 0) return 0;
 
-  for (const claim of eligible) {
-    const item = queueStore.getQueueItem(claim.queueItemId);
-    if (!item || TERMINAL_STATUSES.has(item.status) || item.status === 'stale') continue;
+  return routingStore.transaction(() => {
+    const itemIds = eligible.map(c => c.queueItemId);
+    const itemsById = queueStore.getQueueItemsBatch(itemIds);
+    const activeRoutesById = routingStore.getActiveRoutesBatch(itemIds);
+    let count = 0;
 
-    const route = routingStore.getActiveRoute(claim.queueItemId);
-    if (!route) {
-      // No active route — create one based on current item state
-      const lane = resolveLane(item);
-      const restoredRoute: Route = {
-        routeId: generateId('rt'),
-        queueItemId: item.queueItemId,
-        lane,
-        assignedTarget: resolveDefaultTarget(item, lane),
-        status: 'active',
-        reasonCode: 'defer_resurface',
-        reason: `Deferred period expired — resurfaced into ${lane} lane`,
-        routedBy: 'system',
-        routedAt: now,
-        updatedAt: now,
-      };
-      routingStore.insertRoute(restoredRoute);
-      routingStore.insertEvent({
-        routeId: restoredRoute.routeId,
-        queueItemId: item.queueItemId,
-        kind: 'routed',
-        toLane: lane,
-        reasonCode: 'defer_resurface',
-        reason: restoredRoute.reason,
-        actor: 'system',
-        createdAt: now,
-      });
-      count++;
+    for (const claim of eligible) {
+      const item = itemsById.get(claim.queueItemId);
+      if (!item || TERMINAL_STATUSES.has(item.status) || item.status === 'stale') continue;
+
+      if (!activeRoutesById.has(claim.queueItemId)) {
+        // No active route — create one based on current item state
+        const lane = resolveLane(item);
+        const restoredRoute: Route = {
+          routeId: generateId('rt'),
+          queueItemId: item.queueItemId,
+          lane,
+          assignedTarget: resolveDefaultTarget(item, lane),
+          status: 'active',
+          reasonCode: 'defer_resurface',
+          reason: `Deferred period expired — resurfaced into ${lane} lane`,
+          routedBy: 'system',
+          routedAt: now,
+          updatedAt: now,
+        };
+        routingStore.insertRoute(restoredRoute);
+        routingStore.insertEvent({
+          routeId: restoredRoute.routeId,
+          queueItemId: item.queueItemId,
+          kind: 'routed',
+          toLane: lane,
+          reasonCode: 'defer_resurface',
+          reason: restoredRoute.reason,
+          actor: 'system',
+          createdAt: now,
+        });
+        activeRoutesById.set(item.queueItemId, restoredRoute);
+        count++;
+      }
     }
-  }
 
-  return count;
+    return count;
+  });
 }

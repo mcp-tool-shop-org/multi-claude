@@ -30,6 +30,7 @@ const MIGRATIONS = [
   `CREATE INDEX IF NOT EXISTS idx_claims_queue_status_claimed ON supervisor_claims(queue_item_id, status, claimed_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_claims_status_lease ON supervisor_claims(status, lease_expires_at)`,
   `CREATE INDEX IF NOT EXISTS idx_claims_status_deferred ON supervisor_claims(status, deferred_until)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_claims_one_active_per_item ON supervisor_claims(queue_item_id) WHERE status = 'active'`,
 
   // Supervisor events (audit trail)
   `CREATE TABLE IF NOT EXISTS supervisor_events (

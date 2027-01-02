@@ -17,6 +17,10 @@ export class SupervisorStore {
     migrateSupervisorSchema(this.db);
   }
 
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
+  }
+
   // ── Claims ───────────────────────────────────────────────────────
 
   insertClaim(claim: SupervisorClaim): void {

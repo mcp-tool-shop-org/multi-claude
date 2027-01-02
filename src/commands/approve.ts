@@ -3,6 +3,7 @@ import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { generateId, nowISO } from '../lib/ids.js';
 import { isFeatureTerminal } from '../lib/transitions.js';
+import { emitHookEvent } from '../hooks/engine.js';
 import type { McfResult, ApprovalScopeType, ApprovalType, ApprovalDecision, FeatureStatus } from '../types/common.js';
 
 const VALID_SCOPE_TYPE_COMBOS: Record<string, string[]> = {
@@ -33,8 +34,13 @@ export function runApprove(
   actor: string,
   rationale?: string,
   conditions?: string,
+  options?: { emitHooks?: boolean },
 ): McfResult<ApproveResult> {
   const db = openDb(dbPath);
+  let featureIdForHook: string | null = null;
+  let featureApproved = false;
+  let approvalIdForHook = '';
+  let result: McfResult<ApproveResult>;
   try {
     // 1. Validate scope_type and approval_type compatibility
     const validTypes = VALID_SCOPE_TYPE_COMBOS[scopeType];
@@ -52,18 +58,26 @@ export function runApprove(
       if (isFeatureTerminal(feature.status as FeatureStatus)) {
         return mcfError('multi-claude approve', ERR.TERMINAL_STATE, `Feature '${scopeId}' is in terminal state '${feature.status}'`, { scope_id: scopeId, status: feature.status });
       }
-    } else if (scopeType === 'packet' || scopeType === 'packet_graph') {
-      // For packet_graph, scope_id is the feature_id
-      const target = scopeType === 'packet'
-        ? db.prepare('SELECT status FROM packets WHERE packet_id = ?').get(scopeId)
-        : db.prepare('SELECT status FROM features WHERE feature_id = ?').get(scopeId);
+      featureIdForHook = scopeId;
+    } else if (scopeType === 'packet') {
+      const target = db.prepare('SELECT status, feature_id FROM packets WHERE packet_id = ?').get(scopeId) as { status: string; feature_id: string } | undefined;
       if (!target) return mcfError('multi-claude approve', ERR.SCOPE_NOT_FOUND, `Entity '${scopeId}' not found`, { scope_id: scopeId });
+      featureIdForHook = target.feature_id;
+    } else if (scopeType === 'packet_graph') {
+      // For packet_graph, scope_id is the feature_id
+      const target = db.prepare('SELECT status FROM features WHERE feature_id = ?').get(scopeId) as { status: string } | undefined;
+      if (!target) return mcfError('multi-claude approve', ERR.SCOPE_NOT_FOUND, `Entity '${scopeId}' not found`, { scope_id: scopeId });
+      featureIdForHook = scopeId;
     } else if (scopeType === 'contract_delta') {
-      const delta = db.prepare('SELECT status FROM contract_deltas WHERE contract_delta_id = ?').get(scopeId) as { status: string } | undefined;
+      const delta = db.prepare('SELECT status, packet_id FROM contract_deltas WHERE contract_delta_id = ?').get(scopeId) as { status: string; packet_id: string } | undefined;
       if (!delta) return mcfError('multi-claude approve', ERR.SCOPE_NOT_FOUND, `Contract delta '${scopeId}' not found`, { scope_id: scopeId });
+      const pkt = db.prepare('SELECT feature_id FROM packets WHERE packet_id = ?').get(delta.packet_id) as { feature_id: string } | undefined;
+      featureIdForHook = pkt?.feature_id ?? null;
     } else if (scopeType === 'amendment') {
-      const amendment = db.prepare('SELECT status FROM packet_amendments WHERE amendment_id = ?').get(scopeId) as { status: string } | undefined;
+      const amendment = db.prepare('SELECT status, packet_id FROM packet_amendments WHERE amendment_id = ?').get(scopeId) as { status: string; packet_id: string } | undefined;
       if (!amendment) return mcfError('multi-claude approve', ERR.SCOPE_NOT_FOUND, `Amendment '${scopeId}' not found`, { scope_id: scopeId });
+      const pkt = db.prepare('SELECT feature_id FROM packets WHERE packet_id = ?').get(amendment.packet_id) as { feature_id: string } | undefined;
+      featureIdForHook = pkt?.feature_id ?? null;
     }
     // integration_run, law_amendment, exception: no entity validation needed pre-creation
 
@@ -74,6 +88,7 @@ export function runApprove(
 
     const now = nowISO();
     const approvalId = generateId('apr');
+    approvalIdForHook = approvalId;
     const sideEffects: string[] = [];
 
     db.transaction(() => {
@@ -93,6 +108,7 @@ export function runApprove(
             VALUES (?, 'feature', ?, 'proposed', 'approved', 'human', ?, 'approved via multi-claude approve', ?)
           `).run(generateId('tr'), scopeId, actor, now);
           sideEffects.push(`feature ${scopeId} → approved`);
+          featureApproved = true;
         }
       }
 
@@ -112,7 +128,7 @@ export function runApprove(
       }
     })();
 
-    return {
+    result = {
       ok: true,
       command: 'multi-claude approve',
       result: {
@@ -127,6 +143,19 @@ export function runApprove(
   } finally {
     db.close();
   }
+
+  if (result.ok && featureIdForHook && options?.emitHooks !== false) {
+    if (featureApproved) {
+      emitHookEvent(dbPath, 'feature.approved', 'feature', scopeId, featureIdForHook, 'advisory', { actor });
+    }
+    emitHookEvent(dbPath, 'approval.recorded', 'approval', approvalIdForHook, featureIdForHook, 'advisory', {
+      scope_type: scopeType,
+      scope_id: scopeId,
+      approval_type: approvalType,
+      decision,
+    });
+  }
+  return result;
 }
 
 export function approveCommand(): Command {

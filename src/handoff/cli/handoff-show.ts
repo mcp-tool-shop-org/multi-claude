@@ -21,7 +21,7 @@ export function handoffShowCommand(): Command {
       try {
         const result = readHandoff(store, opts.id, opts.version);
         console.log(JSON.stringify(result, null, 2));
-        if (!result.ok) process.exit(1);
+        if (!result.ok) { process.exitCode = 1; return; }
       } finally {
         db.close();
       }

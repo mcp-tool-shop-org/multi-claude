@@ -34,7 +34,6 @@ import {
   isStringArray,
   isUnknownArray,
   parseJson,
-  parseJsonSafe,
 } from '../../lib/json-parse.js';
 
 function isHandoffScope(v: unknown): v is HandoffScope {
@@ -120,24 +119,86 @@ export class HandoffStore {
 
   /**
    * Find the most recent handoff ID for a given sourcePacketId within a project.
+   * Uses the expression index on json_extract(scope_json, '$.sourcePacketId').
    */
   findHandoffBySourcePacket(sourcePacketId: string, projectId: string): HandoffId | null {
-    const rows = this.db.prepare(
-      `SELECT hp.handoff_id, hpv.scope_json
-       FROM handoff_packets hp
-       JOIN handoff_packet_versions hpv ON hpv.handoff_id = hp.handoff_id
-       WHERE hp.project_id = ?
-       ORDER BY hp.created_at DESC, hpv.packet_version DESC`,
-    ).all(projectId) as Array<{ handoff_id: string; scope_json: string }>;
+    const row = this.db.prepare(
+      `SELECT hp.handoff_id
+       FROM handoff_packet_versions hpv
+       JOIN handoff_packets hp ON hp.handoff_id = hpv.handoff_id
+       WHERE json_extract(hpv.scope_json, '$.sourcePacketId') = ?
+         AND hp.project_id = ?
+       ORDER BY hp.created_at DESC, hpv.packet_version DESC
+       LIMIT 1`,
+    ).get(sourcePacketId, projectId) as { handoff_id: string } | undefined;
 
-    for (const row of rows) {
-      const parsed = parseJsonSafe(row.scope_json, isPlainObject, 'handoff_packet_versions.scope_json');
-      if (parsed.ok && parsed.value.sourcePacketId === sourcePacketId) {
-        return row.handoff_id;
+    return row?.handoff_id ?? null;
+  }
+
+  /**
+   * Batch lookup of handoff packet records by ID in chunked IN queries.
+   */
+  getPacketsBatch(handoffIds: string[], chunkSize: number = 500): Map<string, HandoffPacketRecord> {
+    const result = new Map<string, HandoffPacketRecord>();
+    if (handoffIds.length === 0) return result;
+
+    const uniqueIds = [...new Set(handoffIds)];
+    const safeChunk = Math.max(1, Math.min(500, Math.floor(chunkSize)));
+
+    for (let i = 0; i < uniqueIds.length; i += safeChunk) {
+      const chunk = uniqueIds.slice(i, i + safeChunk);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db.prepare(
+        `SELECT handoff_id, project_id, run_id, current_version, status, created_at, updated_at
+         FROM handoff_packets
+         WHERE handoff_id IN (${placeholders})`,
+      ).all(...chunk) as Array<{
+        handoff_id: string; project_id: string; run_id: string;
+        current_version: number; status: string; created_at: string; updated_at: string;
+      }>;
+
+      for (const row of rows) {
+        result.set(row.handoff_id, {
+          handoffId: row.handoff_id,
+          projectId: row.project_id,
+          runId: row.run_id,
+          currentVersion: row.current_version,
+          status: row.status as HandoffPacketStatus,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        });
       }
     }
 
-    return null;
+    return result;
+  }
+
+  /**
+   * Batch lookup of invalidated (handoffId, packetVersion) pairs.
+   * Returns a Set of keys formatted as `${handoffId}::${packetVersion}`.
+   */
+  getInvalidatedVersionsBatch(handoffIds: string[], chunkSize: number = 500): Set<string> {
+    const result = new Set<string>();
+    if (handoffIds.length === 0) return result;
+
+    const uniqueIds = [...new Set(handoffIds)];
+    const safeChunk = Math.max(1, Math.min(500, Math.floor(chunkSize)));
+
+    for (let i = 0; i < uniqueIds.length; i += safeChunk) {
+      const chunk = uniqueIds.slice(i, i + safeChunk);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db.prepare(
+        `SELECT DISTINCT handoff_id, packet_version
+         FROM handoff_invalidations
+         WHERE handoff_id IN (${placeholders})`,
+      ).all(...chunk) as Array<{ handoff_id: string; packet_version: number }>;
+
+      for (const row of rows) {
+        result.add(`${row.handoff_id}::${row.packet_version}`);
+      }
+    }
+
+    return result;
   }
 
   updatePacketStatus(handoffId: HandoffId, status: HandoffPacketStatus): void {
