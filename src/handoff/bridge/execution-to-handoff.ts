@@ -16,6 +16,7 @@ import { isStringArray, isStringRecord, isUnknownArray, parseJsonOrDefault } fro
 import type { DecisionSource, RejectionSource } from '../derive/derive-decisions.js';
 import type { OpenLoopSource } from '../derive/derive-open-loops.js';
 import type { ArtifactRefSource } from '../derive/derive-artifact-refs.js';
+import { resolveHandoffLane } from '../../types/roles.js';
 
 // ── Row types from execution DB ──────────────────────────────────────
 
@@ -349,11 +350,7 @@ function buildSummary(
 // ── Role → Lane mapping ─────────────────────────────────────────────
 
 function mapRoleToLane(role: string): HandoffLane {
-  switch (role) {
-    case 'reviewer': return 'reviewer';
-    case 'approver': return 'approver';
-    default: return 'worker';
-  }
+  return resolveHandoffLane(role);
 }
 
 // ── Safe parsers ─────────────────────────────────────────────────────

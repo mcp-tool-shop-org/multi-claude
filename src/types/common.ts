@@ -1,3 +1,5 @@
+import type { CoreExecutionRole } from './roles.js';
+
 export interface McfSuccess<T = unknown> {
   ok: true;
   command: string;
@@ -66,14 +68,7 @@ export type PacketLayer =
   | 'docs'
   | 'test';
 
-export type PacketRole =
-  | 'builder'
-  | 'verifier'
-  | 'integrator'
-  | 'coordinator'
-  | 'architect'
-  | 'knowledge'
-  | 'sweep';
+export type PacketRole = CoreExecutionRole | (string & {});
 
 export type DependencyType = 'hard' | 'soft';
 
