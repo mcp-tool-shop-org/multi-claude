@@ -116,11 +116,24 @@ export class RecoveryRenderer implements RoleRenderer {
   }
 
   private renderDecisions(packet: HandoffPacket): string {
-    if (packet.decisions.length === 0) return '';
+    if (packet.decisions.length === 0 && packet.rejected.length === 0) return '';
 
-    const lines = ['## Prior Decisions (preserve unless explicitly overridden)'];
-    for (const d of packet.decisions) {
-      lines.push(`- ${d.summary}: ${d.rationale}`);
+    const lines: string[] = [];
+
+    if (packet.decisions.length > 0) {
+      lines.push('## Prior Decisions (preserve unless explicitly overridden)');
+      for (const d of packet.decisions) {
+        lines.push(`- ${d.summary}: ${d.rationale}`);
+      }
+      lines.push('');
+    }
+
+    if (packet.rejected.length > 0) {
+      lines.push('## Rejected Approaches (do not retry)');
+      for (const r of packet.rejected) {
+        lines.push(`- ${r.summary}: ${r.rationale}`);
+      }
+      lines.push('');
     }
 
     return lines.join('\n');

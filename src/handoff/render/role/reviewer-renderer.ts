@@ -75,6 +75,14 @@ export class ReviewerRenderer implements RoleRenderer {
       '',
     ];
 
+    if (packet.instructions.authoritative.length > 0) {
+      lines.push('## Authoritative Instructions');
+      for (const inst of packet.instructions.authoritative) {
+        lines.push(`- ${inst}`);
+      }
+      lines.push('');
+    }
+
     if (packet.instructions.constraints.length > 0) {
       lines.push('## Active Constraints');
       for (const c of packet.instructions.constraints) {
