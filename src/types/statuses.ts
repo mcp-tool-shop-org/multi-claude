@@ -5,6 +5,8 @@
  * See Phase 9D contract: docs/trials/9D-000-CONTRACT-FREEZE.md
  */
 
+import { CORE_ROLE_DEFINITIONS, resolveRoleDefinition } from './roles.js';
+
 // ── Run statuses ────────────────────────────────────────────────────
 
 export type RunStatus =
@@ -58,18 +60,10 @@ export const RESOLVED_PACKET_STATUSES: ReadonlySet<string> = new Set([
 
 // ── Role → Model canonical map ──────────────────────────────────────
 
-export const ROLE_MODEL_MAP: Readonly<Record<string, string>> = {
-  coordinator: 'claude-opus-4-6',
-  architect: 'claude-opus-4-6',
-  integrator: 'claude-opus-4-6',
-  builder: 'claude-sonnet-4-6',
-  'verifier-checklist': 'claude-haiku-4-5',
-  'verifier-analysis': 'claude-sonnet-4-6',
-  knowledge: 'claude-haiku-4-5',
-  sweep: 'claude-haiku-4-5',
-  docs: 'claude-haiku-4-5',
-};
+export const ROLE_MODEL_MAP: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(CORE_ROLE_DEFINITIONS).map(([role, def]) => [role, def.model]),
+);
 
 export function getModelForRole(role: string): string {
-  return ROLE_MODEL_MAP[role] ?? 'claude-sonnet-4-6';
+  return resolveRoleDefinition(role)?.model ?? 'claude-sonnet-4-6';
 }

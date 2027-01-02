@@ -120,6 +120,7 @@ interface StatusResult {
 // ─── Model Routing (canonical, from types/statuses.ts) ──────────
 
 import { getModelForRole } from '../types/statuses.js';
+import { resolveHandoffLane } from '../types/roles.js';
 
 // ─── Spine Helpers ──────────────────────────────────────────────
 
@@ -130,13 +131,9 @@ function modelToAdapterName(model: string): ModelAdapterName {
   return 'ollama';
 }
 
-/** Map execution role to Handoff Spine lane */
+/** Map execution or Role-OS specialist role to Handoff Spine lane */
 function roleToLane(role: string): HandoffLane {
-  switch (role) {
-    case 'reviewer': return 'reviewer';
-    case 'approver': return 'approver';
-    default: return 'worker';
-  }
+  return resolveHandoffLane(role);
 }
 
 // ─── Constants ──────────────────────────────────────────────────

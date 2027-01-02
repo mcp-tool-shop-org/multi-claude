@@ -4,6 +4,7 @@ import { openDb } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { isUnknownArray, parseJsonSafe } from '../lib/json-parse.js';
 import { isValidPacketId, generateId, nowISO } from '../lib/ids.js';
+import { isValidRole } from '../types/roles.js';
 
 import type { McfResult, PacketLayer, PacketRole, FeatureStatus } from '../types/common.js';
 
@@ -70,10 +71,13 @@ export function runPacketCreate(
       return mcfError('multi-claude packet create', ERR.FEATURE_NOT_APPROVED, `Feature '${featureId}' status is '${feature.status}', expected 'approved' or 'in_progress'`, { feature_id: featureId, current_status: feature.status });
     }
 
-    // Validate packet IDs
+    // Validate packet IDs and roles
     for (const p of packets) {
       if (!isValidPacketId(p.packet_id)) {
         return mcfError('multi-claude packet create', ERR.INVALID_PACKET_ID, `Packet ID '${p.packet_id}' does not follow convention`, { packet_id: p.packet_id });
+      }
+      if (!isValidRole(p.role)) {
+        return mcfError('multi-claude packet create', ERR.INVALID_PACKET_ID, `Unknown packet role '${p.role}'`, { packet_id: p.packet_id, role: p.role });
       }
       const existing = db.prepare('SELECT packet_id FROM packets WHERE packet_id = ?').get(p.packet_id);
       if (existing) {
