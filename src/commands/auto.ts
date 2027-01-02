@@ -330,6 +330,10 @@ export function snapshotPacketVerification(
       const parsed = parseJsonOrDefault(profile.steps, isUnknownArray, []);
       steps = parsed as VerificationStep[];
     }
+    if (packet.verification_overrides) {
+      const overrides = parseJsonOrDefault(packet.verification_overrides, isUnknownArray, []);
+      steps = [...steps, ...(overrides as VerificationStep[])];
+    }
   }
 
   return { steps, allowedFiles, forbiddenFiles };

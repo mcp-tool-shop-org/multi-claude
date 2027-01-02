@@ -21,10 +21,14 @@ function seedExecutionDb(dbPath: string) {
   const db = openDb(dbPath);
   migrateDb(db);
 
-  // Insert verification profile
+  // Insert verification profile with real commands
   db.prepare(`
     INSERT INTO verification_profiles (verification_profile_id, repo_slug, layer, name, rule_profile, steps, created_at)
-    VALUES ('vp-test', 'test-repo', 'backend', 'test-profile', 'builder', '[]', '2026-03-19T00:00:00Z')
+    VALUES (
+      'vp-test', 'test-repo', 'backend', 'test-profile', 'builder',
+      '[{"command":"npm run typecheck","required":true,"pass_condition":"exit 0"},{"command":"npm test","required":true,"pass_condition":"all tests pass","working_dir":"packages/auth"}]',
+      '2026-03-19T00:00:00Z'
+    )
   `).run();
 
   // Insert feature
@@ -40,7 +44,7 @@ function seedExecutionDb(dbPath: string) {
       status, goal, acceptance_criteria, context, allowed_files, forbidden_files,
       forbidden_rationale, reference_files, module_family,
       protected_file_access, seam_file_access, verification_profile_id,
-      contract_delta_policy, knowledge_writeback_required, created_by
+      verification_overrides, contract_delta_policy, knowledge_writeback_required, created_by
     ) VALUES (
       'pkt-001', 'feat-001', 'Backend auth', 'backend', 'backend-auth', 'builder', 'pb-builder',
       'in_progress', 'Implement JWT auth middleware', '["Token validation", "Refresh tokens"]',
@@ -49,6 +53,7 @@ function seedExecutionDb(dbPath: string) {
       '{"src/db/schema.sql": "Owned by contract layer", "src/config/**": "Shared configuration"}',
       '["src/auth/existing-auth.ts"]', 'auth',
       'none', 'declare_only', 'vp-test',
+      '[{"command":"npm run lint","required":false,"pass_condition":"zero warnings"},"npm run smoke"]',
       'declare', 1, 'test-user'
     )
   `).run();
@@ -354,9 +359,29 @@ describe('spine integration (bridge → create → render → use)', () => {
       expect(workerFull).toContain('JWT auth middleware');
       expect(reviewerFull).toContain('JWT auth middleware');
 
-      // Worker has prohibitions, reviewer has review framing
+      // Worker has prohibitions, reviewer has review framing AND forbidden file prohibitions
       expect(workerFull).toContain('DO NOT');
+      expect(workerFull).toContain('pb-builder');
+      expect(workerFull).toContain('npm run typecheck');
+      expect(workerFull).toContain('npm run lint');
+      expect(workerFull).toContain('npm run smoke');
       expect(reviewerFull).toContain('Review');
+      expect(reviewerFull).toContain('DO NOT: src/db/schema.sql');
+      expect(reviewerFull).toContain('src/auth/**');
+
+      // Recovery render preserves allowed-file constraints and forbidden-file prohibitions
+      const recoveryRender = renderHandoff(store, {
+        handoffId: createResult.packet.handoffId as HandoffId,
+        role: 'recovery',
+        model: 'claude',
+      });
+      expect(recoveryRender.ok).toBe(true);
+      if (!recoveryRender.ok) return;
+      const recoveryFull = recoveryRender.context.system + (recoveryRender.context.developer ?? '');
+      expect(recoveryFull).toContain('pb-builder');
+      expect(recoveryFull).toContain('npm run typecheck');
+      expect(recoveryFull).toContain('Allowed files: src/auth/**, src/middleware/**');
+      expect(recoveryFull).toContain('DO NOT: src/db/schema.sql — Owned by contract layer');
     } finally {
       db.close();
     }
