@@ -43,9 +43,9 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 15,
+      "added": 6,
       "assigned": 0,
-      "changed": 113,
+      "changed": 92,
       "moved": 0,
       "parts": 7,
       "removed": 0,
@@ -53,81 +53,31 @@
     },
     "items": [
       {
-        "kind": "import-added",
-        "sentence": "control-plane-monitor now imports src.",
-        "subjects": [
-          "control-plane-monitor",
-          "src"
-        ]
-      },
-      {
         "kind": "door",
-        "sentence": "CI's push trigger now also names `eslint.config.js`, `main` and `site/**` and no longer names `site/astro.config.mjs`, `site/package-lock.json` and `site/package.json`.",
-        "subjects": [
-          ".github/workflows/ci.yml"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "CI now also runs apps/control-plane-monitor/src/, apps/control-plane-monitor/vite.config.ts, site/astro.config.mjs and 5 more.",
+        "sentence": "CI now also runs test/gg6-multi-claude-hardening.test.ts and test/wave-y-roles-and-migrations.test.ts.",
         "subjects": [
           ".github/workflows/ci.yml",
-          "apps/control-plane-monitor/src/",
-          "apps/control-plane-monitor/vite.config.ts",
-          "site/astro.config.mjs",
-          "site/src/",
-          "test/lib/",
-          "test/monitor-ui-a11y.test.ts",
-          "test/perf-and-async-regression.test.ts",
-          "test/site-a11y.test.ts"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "@mcptoolshop/multi-claude (package.json) is a new package. It loads src/index.ts.",
-        "subjects": [
-          "package.json",
-          "src/index.ts"
+          "test/gg6-multi-claude-hardening.test.ts",
+          "test/wave-y-roles-and-migrations.test.ts"
         ]
       },
       {
         "kind": "landing",
-        "sentence": ".github/dependabot.yml is now read by test/site-a11y.test.ts.",
+        "sentence": "bin/multi-claude.ts is now also read by test/commands/auto-orchestrator.test.ts.",
         "subjects": [
-          ".github/dependabot.yml",
-          "test/site-a11y.test.ts"
+          "bin/multi-claude.ts",
+          "test/commands/auto-orchestrator.test.ts"
         ]
-      },
-      {
-        "kind": "landing",
-        "sentence": ".github/workflows/ci.yml is now read by test/site-a11y.test.ts.",
-        "subjects": [
-          ".github/workflows/ci.yml",
-          "test/site-a11y.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": ".github/workflows/pages.yml is now read by test/site-a11y.test.ts.",
-        "subjects": [
-          ".github/workflows/pages.yml",
-          "test/site-a11y.test.ts"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "And 6 more new writers and readers of places.",
-        "subjects": []
       },
       {
         "kind": "counts",
-        "sentence": "15 files added and 113 changed content, across 7 parts.",
+        "sentence": "6 files added and 92 changed content, across 7 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "88b5a72cd05e5b5f8cfc994c9afb0e652460250e",
-      "generatedAt": "2026-12-08T15:40:02.735Z"
+      "commit": "d696e7ce3840cdd5dfee5ca8a41113f288909dcd",
+      "generatedAt": "2026-12-29T22:26:20.626Z"
     },
     "unchanged": false
   },
@@ -136,9 +86,9 @@
     "Window: 180 days; a pair counts from 3 shared commits, since the window holds fewer than 30 qualifying commits."
   ],
   "changesTogetherWithTests": 0,
-  "commit": "d696e7ce3840cdd5dfee5ca8a41113f288909dcd",
-  "defaultBranch": "main",
-  "derived": "11 parts, mostly TypeScript (344 files), JavaScript (4), CSS (3), Astro (1) and HTML (1). Work enters through 5 doors; the busiest is CI, which reaches 5 parts. It deploys a site to GitHub Pages. People run multi-claude.",
+  "commit": "a22f135be33c1fcbb3c9a15ebfe473adac2f5195",
+  "defaultBranch": "stitch/wave-y-multi-claude",
+  "derived": "11 parts, mostly TypeScript (349 files), JavaScript (4), CSS (3), Astro (1) and HTML (1). Work enters through 5 doors; the busiest is CI, which reaches 5 parts. It deploys a site to GitHub Pages. People run multi-claude.",
   "doors": [
     {
       "builds": [
@@ -174,12 +124,12 @@
         {
           "boundary": "src",
           "depth": 0,
-          "files": 227
+          "files": 229
         },
         {
           "boundary": "test",
           "depth": 0,
-          "files": 83
+          "files": 86
         }
       ],
       "runs": [
@@ -194,6 +144,7 @@
         "test/e2e.test.ts",
         "test/fitness/",
         "test/fuzz/",
+        "test/gg6-multi-claude-hardening.test.ts",
         "test/handoff/adapter.test.ts",
         "test/handoff/approval.test.ts",
         "test/handoff/bridge.test.ts",
@@ -233,10 +184,11 @@
         "test/trials/trial-c.test.ts",
         "test/trials/trial-synthesis.test.ts",
         "test/types/",
-        "test/verify.test.ts"
+        "test/verify.test.ts",
+        "test/wave-y-roles-and-migrations.test.ts"
       ],
-      "runsCount": 51,
-      "runsMore": 82,
+      "runsCount": 53,
+      "runsMore": 85,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -323,7 +275,7 @@
         {
           "boundary": "src",
           "depth": 1,
-          "files": 226
+          "files": 228
         }
       ],
       "runs": [
@@ -349,7 +301,7 @@
         {
           "boundary": "src",
           "depth": 0,
-          "files": 149
+          "files": 151
         }
       ],
       "runs": [
@@ -383,10 +335,10 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T22:26:20.626Z",
+  "generatedAt": "2027-01-02T08:53:16.432Z",
   "limits": [
     "4 writes and 13 reads use paths built at run time and are not named here.",
-    "9 writes and 164 reads go to a path their caller passes, not to this repository.",
+    "9 writes and 169 reads go to a path their caller passes, not to this repository.",
     "2 reads go to the directory the command is run in, not to this repository.",
     "1 command is built at run time and not followed.",
     "control-plane-monitor calls src over HTTP at 6 routes, a link no import shows: the map draws it, and no door's reach follows it.",
@@ -417,11 +369,11 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 85,
+  "testFiles": 88,
   "testedBy": {
     "bin": 0,
     "control-plane-monitor": 0,
-    "src": 81
+    "src": 84
   },
   "testedCodeParts": 3,
   "unnamedWrites": 4,

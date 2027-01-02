@@ -13,7 +13,7 @@ import type http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { openDb } from '../db/connection.js';
-import { migrateHandoffSchema } from '../handoff/store/handoff-sql.js';
+import { migrateHandoffSubsystems } from '../db/migrate-all.js';
 import { HandoffStore } from '../handoff/store/handoff-store.js';
 import { QueueStore } from '../handoff/queue/queue-store.js';
 import { SupervisorStore } from '../handoff/supervisor/supervisor-store.js';
@@ -121,7 +121,7 @@ function parseBoundedLimit(raw: unknown): { ok: true; value?: number } | { ok: f
 function openStores(dbPath: string, readOnly: boolean = false) {
   const db = openDb(dbPath, { readonly: readOnly });
   if (!readOnly) {
-    migrateHandoffSchema(db);
+    migrateHandoffSubsystems(db);
   }
 
   const handoffStore = new HandoffStore(db);
@@ -134,19 +134,6 @@ function openStores(dbPath: string, readOnly: boolean = false) {
   const outcomeStore = new OutcomeStore(db);
   const calibrationStore = new CalibrationStore(db);
   const promotionStore = new PromotionStore(db);
-
-  if (!readOnly) {
-    handoffStore.migrate();
-    queueStore.migrate();
-    supervisorStore.migrate();
-    routingStore.migrate();
-    flowStore.migrate();
-    interventionStore.migrate();
-    policyStore.migrate();
-    outcomeStore.migrate();
-    calibrationStore.migrate();
-    promotionStore.migrate();
-  }
 
   return {
     db, handoffStore, queueStore, supervisorStore, routingStore,

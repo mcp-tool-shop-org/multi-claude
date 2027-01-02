@@ -3,31 +3,11 @@ import type { HookEventPayload, HookDecision, HookDecisionLog } from '../types/a
 import type { PolicyMode } from './policy.js';
 import { evaluateConditions } from './conditions.js';
 import { evaluatePolicy } from './policy.js';
-import { openDb } from '../db/connection.js';
+import { openDb, ensureHookDecisionsSchema } from '../db/connection.js';
 import { generateId, nowISO } from '../lib/ids.js';
 
 /** Re-export for backward compatibility */
 export type { HookDecisionLog } from '../types/actions.js';
-
-const HOOK_DECISIONS_FALLBACK_DDL = `
-  CREATE TABLE IF NOT EXISTS hook_decisions (
-    id TEXT PRIMARY KEY,
-    timestamp TEXT NOT NULL,
-    event TEXT NOT NULL,
-    event_entity_id TEXT NOT NULL,
-    feature_id TEXT NOT NULL,
-    conditions_json TEXT NOT NULL,
-    rule_matched TEXT,
-    action TEXT,
-    packets_json TEXT NOT NULL DEFAULT '[]',
-    mode TEXT NOT NULL,
-    operator_decision TEXT NOT NULL DEFAULT 'pending',
-    executed INTEGER NOT NULL DEFAULT 0,
-    reason TEXT
-  );
-  CREATE INDEX IF NOT EXISTS idx_hook_decisions_timestamp ON hook_decisions(timestamp DESC);
-  CREATE INDEX IF NOT EXISTS idx_hook_decisions_feature ON hook_decisions(feature_id);
-`;
 
 interface HookDecisionRow {
   id: string;
@@ -67,7 +47,7 @@ const initializedHookDbs = new WeakSet<Database.Database>();
 
 export function ensureHookDecisionsTable(db: Database.Database): void {
   if (initializedHookDbs.has(db)) return;
-  db.exec(HOOK_DECISIONS_FALLBACK_DDL);
+  ensureHookDecisionsSchema(db);
   initializedHookDbs.add(db);
 }
 

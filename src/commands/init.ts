@@ -1,11 +1,11 @@
 import { Command } from 'commander';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { openDb, migrateDb, healthCheck, setSchemaVersion } from '../db/connection.js';
+import { openDb, migrateDb, healthCheck, setSchemaVersion, CURRENT_SCHEMA_VERSION } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import type { McfResult } from '../types/common.js';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = CURRENT_SCHEMA_VERSION;
 
 export interface InitResult {
   db_path: string;
