@@ -405,24 +405,27 @@ export function enterOverflow(
   const wipCap = flowStore.getWipCap(lane);
   const now = nowISO();
 
-  flowStore.addOverflow(queueItemId, lane, 'lane_full', reason);
+  flowStore.transaction(() => {
+    flowStore.addOverflow(queueItemId, lane, 'lane_full', reason);
 
-  flowStore.insertEvent({
-    lane,
-    kind: 'overflow_entered',
-    priorActiveCount: activeCount,
-    newActiveCount: activeCount,
-    wipCap,
-    reasonCode: 'lane_full',
-    reason,
-    actor,
-    queueItemId,
-    createdAt: now,
+    flowStore.insertEvent({
+      lane,
+      kind: 'overflow_entered',
+      priorActiveCount: activeCount,
+      newActiveCount: activeCount,
+      wipCap,
+      reasonCode: 'lane_full',
+      reason,
+      actor,
+      queueItemId,
+      createdAt: now,
+    });
   });
 }
 
 /**
  * Resurface overflowed items when capacity becomes available.
+ * Precomputes lane capacity state once and writes inside a single transaction.
  * Returns the number of items resurfaced.
  */
 export function resurfaceOverflow(
@@ -431,48 +434,69 @@ export function resurfaceOverflow(
   supervisorStore: SupervisorStore,
   queueStore: QueueStore,
 ): number {
-  let total = 0;
+  const allOverflow = flowStore.listOverflow();
+  if (allOverflow.length === 0) return 0;
 
-  for (const lane of ALL_LANES) {
-    const wipCap = flowStore.getWipCap(lane);
-    const activeCount = countActiveInLane(routingStore, supervisorStore, lane);
-    const available = wipCap - activeCount;
+  const precomputed = loadPrecomputedFlowState(flowStore, routingStore, supervisorStore);
+  const itemsById = queueStore.getQueueItemsBatch(allOverflow.map(o => o.queueItemId));
 
-    if (available <= 0) continue;
-
-    const overflowed = flowStore.listOverflow(lane);
-    const toResurface = overflowed.slice(0, available);
-
-    for (const item of toResurface) {
-      // Verify the queue item still exists and is actionable
-      const queueItem = queueStore.getQueueItem(item.queueItemId);
-      if (!queueItem || TERMINAL_STATUSES.has(queueItem.status) || queueItem.status === 'stale') {
-        // Clean up stale overflow entries
-        flowStore.removeOverflow(item.queueItemId);
-        continue;
-      }
-
-      flowStore.removeOverflow(item.queueItemId);
-
-      const newActive = countActiveInLane(routingStore, supervisorStore, lane);
-      flowStore.insertEvent({
-        lane,
-        kind: 'overflow_exited',
-        priorActiveCount: activeCount,
-        newActiveCount: newActive,
-        wipCap,
-        reasonCode: 'overflow_resurface',
-        reason: `Capacity available — resurfaced from overflow`,
-        actor: 'system',
-        queueItemId: item.queueItemId,
-        createdAt: nowISO(),
-      });
-
-      total++;
+  const overflowByLane = new Map<RoutingLane, typeof allOverflow>();
+  for (const row of allOverflow) {
+    const lane = row.lane as RoutingLane;
+    let list = overflowByLane.get(lane);
+    if (!list) {
+      list = [];
+      overflowByLane.set(lane, list);
     }
+    list.push(row);
   }
 
-  return total;
+  return flowStore.transaction(() => {
+    let total = 0;
+
+    for (const lane of ALL_LANES) {
+      const overflowed = overflowByLane.get(lane);
+      if (!overflowed || overflowed.length === 0) continue;
+
+      const laneState = computeLaneStateFromPrecomputed(precomputed, lane);
+      const wipCap = laneState.wipCap;
+      const activeCount = laneState.activeCount;
+      const available = wipCap - activeCount;
+
+      if (available <= 0) continue;
+
+      const toResurface = overflowed.slice(0, available);
+
+      for (const item of toResurface) {
+        // Verify the queue item still exists and is actionable
+        const queueItem = itemsById.get(item.queueItemId);
+        if (!queueItem || TERMINAL_STATUSES.has(queueItem.status) || queueItem.status === 'stale') {
+          // Clean up stale overflow entries
+          flowStore.removeOverflow(item.queueItemId);
+          continue;
+        }
+
+        flowStore.removeOverflow(item.queueItemId);
+
+        flowStore.insertEvent({
+          lane,
+          kind: 'overflow_exited',
+          priorActiveCount: activeCount,
+          newActiveCount: activeCount,
+          wipCap,
+          reasonCode: 'overflow_resurface',
+          reason: `Capacity available — resurfaced from overflow`,
+          actor: 'system',
+          queueItemId: item.queueItemId,
+          createdAt: precomputed.now,
+        });
+
+        total++;
+      }
+    }
+
+    return total;
+  });
 }
 
 // ── Capacity events ─────────────────────────────────────────────────
@@ -599,7 +623,8 @@ export function detectStarvation(
 }
 
 /**
- * Record starvation detection events.
+ * Record starvation detection events in a single batched transaction.
+ * Precomputes lane capacity counts once instead of rescanning per item.
  * Returns number of newly starved items detected.
  */
 export function recordStarvation(
@@ -608,28 +633,37 @@ export function recordStarvation(
   supervisorStore: SupervisorStore,
   starvedItems: StarvedItem[],
 ): number {
-  let count = 0;
+  if (starvedItems.length === 0) return 0;
 
-  for (const item of starvedItems) {
-    const wipCap = flowStore.getWipCap(item.lane);
-    const activeCount = countActiveInLane(routingStore, supervisorStore, item.lane);
-
-    flowStore.insertEvent({
-      lane: item.lane,
-      kind: 'starvation_detected',
-      priorActiveCount: activeCount,
-      newActiveCount: activeCount,
-      wipCap,
-      reasonCode: 'starvation_threshold',
-      reason: `Item starved: age=${Math.round(item.ageMs / 1000)}s`,
-      actor: 'system',
-      queueItemId: item.queueItemId,
-      createdAt: nowISO(),
-    });
-    count++;
+  const precomputed = loadPrecomputedFlowState(flowStore, routingStore, supervisorStore);
+  const laneStateCache = new Map<RoutingLane, LaneCapState>();
+  for (const lane of ALL_LANES) {
+    laneStateCache.set(lane, computeLaneStateFromPrecomputed(precomputed, lane));
   }
 
-  return count;
+  return flowStore.transaction(() => {
+    let count = 0;
+
+    for (const item of starvedItems) {
+      const state = laneStateCache.get(item.lane) ?? computeLaneStateFromPrecomputed(precomputed, item.lane);
+
+      flowStore.insertEvent({
+        lane: item.lane,
+        kind: 'starvation_detected',
+        priorActiveCount: state.activeCount,
+        newActiveCount: state.activeCount,
+        wipCap: state.wipCap,
+        reasonCode: 'starvation_threshold',
+        reason: `Item starved: age=${Math.round(item.ageMs / 1000)}s`,
+        actor: 'system',
+        queueItemId: item.queueItemId,
+        createdAt: precomputed.now,
+      });
+      count++;
+    }
+
+    return count;
+  });
 }
 
 // ── Cap management ──────────────────────────────────────────────────
@@ -667,15 +701,17 @@ export function setLaneCap(
     return { ok: false, error: 'WIP cap must be at least 1', code: 'invalid_cap' };
   }
 
-  const oldCap = flowStore.getWipCap(lane);
-  if (oldCap === cap) {
-    return { ok: false, error: `Lane '${lane}' already has cap ${cap}`, code: 'same_cap' };
-  }
+  return flowStore.transaction((): SetCapResult | SetCapError => {
+    const oldCap = flowStore.getWipCap(lane);
+    if (oldCap === cap) {
+      return { ok: false, error: `Lane '${lane}' already has cap ${cap}`, code: 'same_cap' };
+    }
 
-  flowStore.setWipCap(lane, cap, actor, reason);
-  recordCapChange(flowStore, routingStore, supervisorStore, lane, oldCap, cap, actor, reason);
+    flowStore.setWipCap(lane, cap, actor, reason);
+    recordCapChange(flowStore, routingStore, supervisorStore, lane, oldCap, cap, actor, reason);
 
-  return { ok: true, lane, oldCap, newCap: cap };
+    return { ok: true, lane, oldCap, newCap: cap };
+  });
 }
 
 // ── Reconciliation ──────────────────────────────────────────────────
@@ -693,19 +729,21 @@ export function reconcileLaneCounts(
   const states = computeAllLaneStates(flowStore, routingStore, supervisorStore);
   const now = nowISO();
 
-  for (const state of states) {
-    flowStore.insertEvent({
-      lane: state.lane,
-      kind: 'capacity_recalc',
-      priorActiveCount: state.activeCount,
-      newActiveCount: state.activeCount,
-      wipCap: state.wipCap,
-      reasonCode: 'reconciliation',
-      reason: `Reconciled: active=${state.activeCount}, pending=${state.pendingCount}, overflow=${state.overflowCount}`,
-      actor: 'system',
-      createdAt: now,
-    });
-  }
+  flowStore.transaction(() => {
+    for (const state of states) {
+      flowStore.insertEvent({
+        lane: state.lane,
+        kind: 'capacity_recalc',
+        priorActiveCount: state.activeCount,
+        newActiveCount: state.activeCount,
+        wipCap: state.wipCap,
+        reasonCode: 'reconciliation',
+        reason: `Reconciled: active=${state.activeCount}, pending=${state.pendingCount}, overflow=${state.overflowCount}`,
+        actor: 'system',
+        createdAt: now,
+      });
+    }
+  });
 
   return states;
 }

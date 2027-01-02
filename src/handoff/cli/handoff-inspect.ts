@@ -21,7 +21,8 @@ export function handoffInspectCommand(): Command {
     .action((opts) => {
       if (!opts.queueItem && !opts.id) {
         console.error('Error: provide --queue-item <id> or --id <handoffId>');
-        process.exit(1);
+        process.exitCode = 1;
+        return;
       }
 
       const db = openDb(opts.dbPath);
@@ -37,7 +38,8 @@ export function handoffInspectCommand(): Command {
 
         if (!result.ok) {
           console.error(`Inspect failed: ${result.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

@@ -89,14 +89,40 @@ function executeStopRun(
 ): ActionResult {
   const now = nowISO();
 
-  db.prepare(
-    `UPDATE auto_runs SET status = 'stopped', completed_at = ? WHERE run_id = ?`,
-  ).run(now, targetId);
+  db.transaction(() => {
+    const affectedWorkers = db.prepare(
+      `SELECT packet_id FROM auto_run_workers
+       WHERE run_id = ? AND status NOT IN ('completed', 'failed', 'timed_out')`,
+    ).all(targetId) as Array<{ packet_id: string }>;
 
-  db.prepare(
-    `UPDATE auto_run_workers SET status = 'failed', completed_at = ?
-     WHERE run_id = ? AND status NOT IN ('completed', 'failed', 'timed_out')`,
-  ).run(now, targetId);
+    db.prepare(
+      `UPDATE auto_runs SET status = 'stopped', completed_at = ? WHERE run_id = ?`,
+    ).run(now, targetId);
+
+    db.prepare(
+      `UPDATE auto_run_workers SET status = 'failed', completed_at = ?
+       WHERE run_id = ? AND status NOT IN ('completed', 'failed', 'timed_out')`,
+    ).run(now, targetId);
+
+    const closeAttemptStmt = db.prepare(
+      `UPDATE packet_attempts SET end_reason = 'abandoned', ended_at = ?
+       WHERE packet_id = ? AND ended_at IS NULL`,
+    );
+    const releaseClaimStmt = db.prepare(
+      `UPDATE claims SET is_active = 0, released_at = ?, release_reason = 'abandoned'
+       WHERE packet_id = ? AND is_active = 1`,
+    );
+    const resetPacketStmt = db.prepare(
+      `UPDATE packets SET status = 'failed', updated_at = ?
+       WHERE packet_id = ? AND status IN ('claimed', 'in_progress')`,
+    );
+
+    for (const { packet_id } of affectedWorkers) {
+      closeAttemptStmt.run(now, packet_id);
+      releaseClaimStmt.run(now, packet_id);
+      resetPacketStmt.run(now, packet_id);
+    }
+  })();
 
   return recordSuccess(
     db, 'stop_run', targetId, 'run',
@@ -113,9 +139,21 @@ function executeRetryPacket(
 ): ActionResult {
   const now = nowISO();
 
-  db.prepare(
-    `UPDATE packets SET status = 'ready', updated_at = ? WHERE packet_id = ?`,
-  ).run(now, targetId);
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE packet_attempts SET end_reason = 'abandoned', ended_at = ?
+       WHERE packet_id = ? AND ended_at IS NULL`,
+    ).run(now, targetId);
+
+    db.prepare(
+      `UPDATE claims SET is_active = 0, released_at = ?, release_reason = 'manual'
+       WHERE packet_id = ? AND is_active = 1`,
+    ).run(now, targetId);
+
+    db.prepare(
+      `UPDATE packets SET status = 'ready', updated_at = ? WHERE packet_id = ?`,
+    ).run(now, targetId);
+  })();
 
   return recordSuccess(
     db, 'retry_packet', targetId, 'packet',

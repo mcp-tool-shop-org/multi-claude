@@ -65,14 +65,9 @@ function rowToDecisionLog(row: HookDecisionRow): HookDecisionLog {
 
 const initializedHookDbs = new WeakSet<Database.Database>();
 
-function ensureHookDecisionsTable(db: Database.Database): void {
+export function ensureHookDecisionsTable(db: Database.Database): void {
   if (initializedHookDbs.has(db)) return;
-  const exists = db.prepare(
-    `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hook_decisions'`,
-  ).get();
-  if (!exists) {
-    db.exec(HOOK_DECISIONS_FALLBACK_DDL);
-  }
+  db.exec(HOOK_DECISIONS_FALLBACK_DDL);
   initializedHookDbs.add(db);
 }
 

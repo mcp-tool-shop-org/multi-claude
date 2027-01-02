@@ -26,6 +26,10 @@ export class PolicyStore {
     migratePolicySchema(this.db);
   }
 
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
+  }
+
   // ── Policy sets ─────────────────────────────────────────────────
 
   insertPolicySet(ps: PolicySet): void {

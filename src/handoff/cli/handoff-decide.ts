@@ -36,7 +36,8 @@ export function handoffDecideCommand(): Command {
 
         if (!briefResult.ok) {
           console.error(`Brief generation failed: ${briefResult.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         // Step 2: Bind the action
@@ -50,7 +51,8 @@ export function handoffDecideCommand(): Command {
 
         if (!bindResult.ok) {
           console.error(`Action binding failed: ${bindResult.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         console.log(JSON.stringify({

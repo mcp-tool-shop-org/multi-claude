@@ -34,6 +34,10 @@ export class FlowStore {
     migrateFlowSchema(this.db);
   }
 
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
+  }
+
   // ── Lane caps ───────────────────────────────────────────────────
 
   getWipCap(lane: RoutingLane): number {

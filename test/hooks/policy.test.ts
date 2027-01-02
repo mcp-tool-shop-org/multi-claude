@@ -104,12 +104,13 @@ describe('Policy Rules', () => {
   });
 
   describe('Rule 3: Auto-launch docs', () => {
-    it('fires when docs eligible', () => {
+    it('fires when docs eligible and populates ready docs packets', () => {
       const event = makeEvent('packet.verified');
-      const cond = makeConditions({ docsEligible: true, verifiedCount: 4 });
+      const cond = makeConditions({ docsEligible: true, docsPackets: ['feat--docs-api'], verifiedCount: 4 });
       const result = evaluatePolicy(event, cond);
       expect(result).not.toBeNull();
       expect(result!.decision.action).toBe('launch_docs');
+      expect(result!.decision.packets).toEqual(['feat--docs-api']);
     });
 
     it('does not fire when docs not eligible', () => {
@@ -130,13 +131,33 @@ describe('Policy Rules', () => {
       expect(result!.decision.action).toBe('retry_once');
     });
 
-    it('launches verifier-analysis after retries exhausted', () => {
+    it('launches verifier-analysis after retries exhausted when analysis has not run yet', () => {
       const event = makeEvent('packet.failed', 'broken-packet');
       const cond = makeConditions({ failureClass: 'deterministic', retryCount: MAX_RETRIES });
       const result = evaluatePolicy(event, cond);
       expect(result).not.toBeNull();
       expect(result!.decision.action).toBe('launch_verifier');
       expect(result!.decision.role).toBe('verifier-analysis');
+    });
+
+    it('escalates via rule_4c_retry_limit once verifier-analysis has run or retries exceed MAX_RETRIES', () => {
+      const event = makeEvent('packet.failed', 'broken-packet');
+      const afterAnalysis = evaluatePolicy(
+        event,
+        makeConditions({ failureClass: 'deterministic', retryCount: MAX_RETRIES, verifierAnalysisRun: true }),
+      );
+      expect(afterAnalysis).not.toBeNull();
+      expect(afterAnalysis!.rule.id).toBe('rule_4c_retry_limit');
+      expect(afterAnalysis!.decision.action).toBe('escalate');
+      expect(afterAnalysis!.decision.role).toBe('operator');
+
+      const beyondLimit = evaluatePolicy(
+        event,
+        makeConditions({ failureClass: 'deterministic', retryCount: MAX_RETRIES + 1 }),
+      );
+      expect(beyondLimit).not.toBeNull();
+      expect(beyondLimit!.rule.id).toBe('rule_4c_retry_limit');
+      expect(beyondLimit!.decision.action).toBe('escalate');
     });
   });
 

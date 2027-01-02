@@ -36,7 +36,8 @@ export function handoffAssignCommand(): Command {
           } else {
             console.error(`Assign failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -76,7 +77,8 @@ export function handoffUnassignCommand(): Command {
           } else {
             console.error(`Unassign failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

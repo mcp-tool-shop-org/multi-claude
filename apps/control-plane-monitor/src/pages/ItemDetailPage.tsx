@@ -395,23 +395,23 @@ function Collapsible({
 
   return (
     <div className="card">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        className="w-full min-h-[24px] py-1 flex items-center justify-between text-xs text-muted uppercase tracking-wider hover:text-gray-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-        onClick={() => setOpen(!open)}
-      >
-        {title}
-        <span aria-hidden="true" className="text-muted">
-          {open ? '\u25B2' : '\u25BC'}
-        </span>
-      </button>
-      {open && (
-        <div id={panelId} className="mt-2 space-y-1">
-          {children}
-        </div>
-      )}
+      <h2 className="m-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          className="w-full min-h-[24px] py-1 flex items-center justify-between text-xs text-muted uppercase tracking-wider hover:text-gray-100 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+          onClick={() => setOpen(!open)}
+        >
+          {title}
+          <span aria-hidden="true" className="text-muted">
+            {open ? '\u25B2' : '\u25BC'}
+          </span>
+        </button>
+      </h2>
+      <div id={panelId} hidden={!open} className={open ? 'mt-2 space-y-1' : undefined}>
+        {open ? children : null}
+      </div>
     </div>
   );
 }

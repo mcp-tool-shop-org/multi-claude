@@ -143,6 +143,10 @@ export class PromotionStore {
     migratePromotionSchema(this.db);
   }
 
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
+  }
+
   // ── Promotion records ───────────────────────────────────────────
 
   insertPromotion(r: PromotionRecord): void {

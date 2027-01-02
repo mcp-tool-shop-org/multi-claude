@@ -446,6 +446,7 @@ function submitWorkerOutput(
     {
       precomputedDiff: precomputed?.actualDiff,
       db: sharedDb,
+      emitHooks: false,
     },
   );
 }
@@ -519,6 +520,9 @@ export async function verifyWorkerOutputAsync(
       ? 'Automated verification: all checks passed'
       : `Automated verification failed: ${failures.join('; ')}`,
     failures.length > 0 ? JSON.stringify(failures) : undefined,
+    undefined,
+    undefined,
+    { emitHooks: false },
   );
 }
 
@@ -581,9 +585,9 @@ export async function executeAutoRun(
       }
     })();
 
-    // Start cross-process stop-request poller and OS signal handlers
+    // Start cross-process stop-request poller reusing the open DB handle (zero reopen/DDL churn)
     let stopRequested = false;
-    stopPoller = startStopRequestPoller(dbPath, currentRunId, adapters.stopPollIntervalMs ?? 250, () => {
+    stopPoller = startStopRequestPoller(db, currentRunId, adapters.stopPollIntervalMs ?? 250, () => {
       stopRequested = true;
     });
     signalHandler = () => {
@@ -671,7 +675,16 @@ export async function executeAutoRun(
       }
 
       // Claim
-      const claimResult = claimFn(dbPath, pkt.packet_id, `auto-${pkt.role}`, `auto-run-${currentRunId}`);
+      const claimResult = claimFn(
+        dbPath,
+        pkt.packet_id,
+        `auto-${pkt.role}`,
+        `auto-run-${currentRunId}`,
+        undefined,
+        undefined,
+        undefined,
+        { emitHooks: false },
+      );
       if (!claimResult.ok) {
         console.error(`[multi-claude auto] Failed to claim ${pkt.packet_id}: ${claimResult.message}`);
         markWorkerPhaseAFailed(pkt.packet_id, `Claim failed: ${claimResult.message}`, false);
@@ -917,8 +930,12 @@ export async function executeAutoRun(
     const runRetryOnce = async (pkt: WavePacket): Promise<boolean> => {
       retriedPackets.add(pkt.packet_id);
       updateWorkerRetryingStmt.run(currentRunId, pkt.packet_id);
-      // Reset packet to ready so it can be claimed again
-      db.prepare(`UPDATE packets SET status = 'ready', updated_at = ? WHERE packet_id = ?`).run(nowISO(), pkt.packet_id);
+      // Release any lingering active claim and reset packet to ready so it can be claimed again
+      const retryResetTs = nowISO();
+      db.transaction(() => {
+        db.prepare(`UPDATE claims SET is_active = 0, released_at = ?, release_reason = 'failed' WHERE packet_id = ? AND is_active = 1`).run(retryResetTs, pkt.packet_id);
+        db.prepare(`UPDATE packets SET status = 'ready', updated_at = ? WHERE packet_id = ?`).run(retryResetTs, pkt.packet_id);
+      })();
 
       const prep = await prepareSinglePacket(pkt, true);
       if (!prep.ok) return false;
@@ -1449,7 +1466,7 @@ export async function runAutoStop(
   const graceMs = options?.graceMs ?? 2000;
 
   const initial = withDb(dbPath, (db) => {
-    const run = db.prepare('SELECT status FROM auto_runs WHERE run_id = ?').get(runId) as { status: string } | undefined;
+    const run = db.prepare('SELECT feature_id, status FROM auto_runs WHERE run_id = ?').get(runId) as { feature_id: string; status: string } | undefined;
     if (!run) {
       return { error: mcfError('multi-claude auto stop', ERR.RUN_NOT_FOUND, `Run '${runId}' not found`, {}) };
     }
@@ -1461,14 +1478,15 @@ export async function runAutoStop(
       `SELECT packet_id, process_pid, status FROM auto_run_workers WHERE run_id = ? AND status NOT IN ('completed', 'merged')`,
     ).all(runId) as Array<{ packet_id: string; process_pid: number | null; status: string }>;
 
-    return { incompleteWorkers };
+    return { featureId: run.feature_id, incompleteWorkers };
   });
 
   if ('error' in initial && initial.error) {
     return initial.error;
   }
 
-  const { incompleteWorkers } = initial as {
+  const { featureId: runFeatureId, incompleteWorkers } = initial as {
+    featureId: string;
     incompleteWorkers: Array<{ packet_id: string; process_pid: number | null; status: string }>;
   };
 
@@ -1499,7 +1517,7 @@ export async function runAutoStop(
   }
 
   // Emit hook event
-  emitHookEvent(dbPath, 'wave.empty', 'run', runId, '', 'autonomous', { reason: 'manual_stop' });
+  emitHookEvent(dbPath, 'wave.empty', 'run', runId, runFeatureId, 'autonomous', { reason: 'manual_stop' });
 
   // Cleanup worktrees for stopped workers (safe because all live workers acknowledged or PIDs are dead)
   for (const w of incompleteWorkers) {
@@ -1509,7 +1527,14 @@ export async function runAutoStop(
   console.error(`[multi-claude auto] Cleaned up ${incompleteWorkers.length} incomplete worker(s)`);
 
   withDb(dbPath, (db) => {
-    db.prepare('UPDATE auto_runs SET status = ?, completed_at = ? WHERE run_id = ?').run('stopped', nowISO(), runId);
+    const stopTs = nowISO();
+    db.transaction(() => {
+      db.prepare('UPDATE auto_runs SET status = ?, completed_at = ? WHERE run_id = ?').run('stopped', stopTs, runId);
+      db.prepare(
+        `UPDATE auto_run_workers SET status = 'failed', completed_at = ?
+         WHERE run_id = ? AND status NOT IN ('completed', 'failed', 'timed_out')`,
+      ).run(stopTs, runId);
+    })();
   });
 
   return {

@@ -83,7 +83,8 @@ export function handoffPromoteCommand(): Command {
         if (!result.ok) {
           if (opts.json) console.log(JSON.stringify(result));
           else console.error(`Create candidate failed: ${result.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -116,7 +117,8 @@ export function handoffPromotionShowCommand(): Command {
         const result = promotionShow(stores.promotionStore, opts.id);
         if (!result.ok) {
           console.error(result.error);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -191,7 +193,8 @@ export function handoffPromotionValidateCommand(): Command {
         if (!result.ok) {
           if (opts.json) console.log(JSON.stringify(result));
           else console.error(`Validation failed: ${result.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         if (opts.json) {
           console.log(JSON.stringify(result.promotion, null, 2));
@@ -240,7 +243,8 @@ export function handoffPromotionTrialStartCommand(): Command {
         if (!result.ok) {
           if (opts.json) console.log(JSON.stringify(result));
           else console.error(`Trial start failed: ${result.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         if (opts.json) {
           console.log(JSON.stringify(result.promotion, null, 2));
@@ -278,7 +282,8 @@ export function handoffPromotionTrialStopCommand(): Command {
         if (!result.ok) {
           if (opts.json) console.log(JSON.stringify(result));
           else console.error(`Trial stop failed: ${result.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         if (opts.json) {
           console.log(JSON.stringify(result.promotion, null, 2));
@@ -311,7 +316,8 @@ export function handoffPromotionCompareCommand(): Command {
         if (!result.ok) {
           if (opts.json) console.log(JSON.stringify(result));
           else console.error(`Comparison failed: ${result.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -361,7 +367,8 @@ export function handoffPromotionApplyCommand(): Command {
         if (!result.ok) {
           if (opts.json) console.log(JSON.stringify(result));
           else console.error(`Promotion failed: ${result.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         if (opts.json) {
           console.log(JSON.stringify(result.promotion, null, 2));
@@ -398,7 +405,8 @@ export function handoffPromotionRollbackCommand(): Command {
         if (!result.ok) {
           if (opts.json) console.log(JSON.stringify(result));
           else console.error(`Rollback failed: ${result.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         if (opts.json) {
           console.log(JSON.stringify(result.promotion, null, 2));

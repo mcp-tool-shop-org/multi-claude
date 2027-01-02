@@ -63,7 +63,8 @@ export function handoffCalibrateCommand(): Command {
           } else {
             console.error(`Calibration failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -130,7 +131,8 @@ export function handoffCalibrationShowCommand(): Command {
         const result = calibrationShow(stores.calibrationStore, opts.id);
         if (!result.ok) {
           console.error(result.error);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

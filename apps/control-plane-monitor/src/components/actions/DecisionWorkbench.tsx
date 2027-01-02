@@ -57,7 +57,7 @@ export function DecisionWorkbench({ workbench, affordance, onDecide, pending }: 
       {/* Delta */}
       {workbench.deltaSummary.length > 0 && (
         <div>
-          <div className="text-xs text-muted mb-1">Delta</div>
+          <h3 className="text-xs text-muted mb-1 font-normal">Delta</h3>
           <div className="space-y-0.5">
             {workbench.deltaSummary.map((d, i) => (
               <div key={i} className="text-xs text-gray-300 pl-2 border-l border-surface-600">{d}</div>
@@ -69,7 +69,7 @@ export function DecisionWorkbench({ workbench, affordance, onDecide, pending }: 
       {/* Blockers */}
       {workbench.blockers.length > 0 && (
         <div>
-          <div className="text-xs text-muted mb-1">Blockers</div>
+          <h3 className="text-xs text-muted mb-1 font-normal">Blockers</h3>
           <div className="space-y-1">
             {workbench.blockers.map((b, i) => (
               <div key={i} className="flex flex-wrap items-start gap-2 text-xs">
@@ -84,7 +84,7 @@ export function DecisionWorkbench({ workbench, affordance, onDecide, pending }: 
 
       {/* Evidence Coverage */}
       <div>
-        <div className="text-xs text-muted mb-1">Evidence Coverage</div>
+        <h3 className="text-xs text-muted mb-1 font-normal">Evidence Coverage</h3>
         <div className="text-xs space-y-0.5">
           <div className="flex flex-wrap gap-2">
             <span className="text-muted w-20">Fingerprint</span>
@@ -116,7 +116,7 @@ export function DecisionWorkbench({ workbench, affordance, onDecide, pending }: 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {workbench.risks.length > 0 && (
             <div>
-              <div className="text-xs text-muted mb-1">Risks</div>
+              <h3 className="text-xs text-muted mb-1 font-normal">Risks</h3>
               {workbench.risks.map((r, i) => (
                 <div key={i} className="text-xs text-amber-400 pl-2 border-l border-amber-800">{r}</div>
               ))}
@@ -124,7 +124,7 @@ export function DecisionWorkbench({ workbench, affordance, onDecide, pending }: 
           )}
           {workbench.openLoops.length > 0 && (
             <div>
-              <div className="text-xs text-muted mb-1">Open Loops</div>
+              <h3 className="text-xs text-muted mb-1 font-normal">Open Loops</h3>
               {workbench.openLoops.map((l, i) => (
                 <div key={i} className="text-xs text-gray-300 pl-2 border-l border-surface-600">{l}</div>
               ))}
@@ -136,7 +136,7 @@ export function DecisionWorkbench({ workbench, affordance, onDecide, pending }: 
       {/* Decision Refs */}
       {workbench.decisionRefs.length > 0 && (
         <div>
-          <div className="text-xs text-muted mb-1">Decision Refs</div>
+          <h3 className="text-xs text-muted mb-1 font-normal">Decision Refs</h3>
           <div className="flex flex-wrap gap-1">
             {workbench.decisionRefs.map((r, i) => (
               <span key={i} className="text-xs font-mono text-gray-300 bg-surface-900 px-1.5 py-0.5 rounded">{r}</span>
@@ -147,7 +147,7 @@ export function DecisionWorkbench({ workbench, affordance, onDecide, pending }: 
 
       {/* Decision eligibility + actions */}
       <div className="border-t border-surface-600 pt-3">
-        <div className="text-xs text-muted mb-2">Decision</div>
+        <h3 className="text-xs text-muted mb-2 font-normal">Decision</h3>
 
         {/* Recommendation — advisory only */}
         <div className="text-xs text-muted mb-2">

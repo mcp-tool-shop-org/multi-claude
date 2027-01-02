@@ -1,4 +1,5 @@
 import { openDb } from '../db/connection.js';
+import { ensureHookDecisionsTable } from '../hooks/engine.js';
 import { nowISO } from '../lib/ids.js';
 import { isPlainObject, isStringArray, parseJsonOrDefault } from '../lib/json-parse.js';
 
@@ -44,23 +45,6 @@ export interface HookFeedResult {
 
 // ── Internal helpers ───────────────────────────────────────────────────
 
-const HOOK_DECISIONS_DDL = `
-CREATE TABLE IF NOT EXISTS hook_decisions (
-  id TEXT PRIMARY KEY,
-  timestamp TEXT NOT NULL,
-  event TEXT NOT NULL,
-  event_entity_id TEXT NOT NULL,
-  feature_id TEXT NOT NULL,
-  conditions_json TEXT NOT NULL,
-  rule_matched TEXT,
-  action TEXT,
-  packets_json TEXT NOT NULL DEFAULT '[]',
-  mode TEXT NOT NULL,
-  operator_decision TEXT NOT NULL DEFAULT 'pending',
-  executed INTEGER NOT NULL DEFAULT 0,
-  reason TEXT
-)`;
-
 interface RawRow {
   id: string;
   timestamp: string;
@@ -79,12 +63,7 @@ interface RawRow {
 
 function ensureTable(dbPath: string) {
   const db = openDb(dbPath);
-  const exists = db.prepare(
-    `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hook_decisions'`,
-  ).get();
-  if (!exists) {
-    db.exec(HOOK_DECISIONS_DDL);
-  }
+  ensureHookDecisionsTable(db);
   return db;
 }
 

@@ -81,7 +81,8 @@ export function handoffSetCapCommand(): Command {
           } else {
             console.error(`Set-cap failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

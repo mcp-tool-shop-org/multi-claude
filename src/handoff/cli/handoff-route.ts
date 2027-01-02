@@ -31,7 +31,8 @@ export function handoffRouteCommand(): Command {
 
         if (!result.ok) {
           console.error(`Route inspect failed: ${result.error}`);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {

@@ -97,8 +97,12 @@ const STOP_REQUESTS_DDL = `
     ON auto_stop_requests(run_id, acknowledged_at);
 `;
 
+const initializedStopDbs = new WeakSet<Database.Database>();
+
 export function ensureStopRequestsTable(db: Database.Database): void {
+  if (initializedStopDbs.has(db)) return;
   db.exec(STOP_REQUESTS_DDL);
+  initializedStopDbs.add(db);
 }
 
 /**
@@ -134,12 +138,37 @@ export function isStopRequestAcknowledged(dbPath: string, requestId: string): bo
   });
 }
 
-// Poll ticks can overlap while a worker is unwinding. Keep the database
-// closed during that wait and do not deliver the same request twice.
+// Poll ticks can overlap while a worker is unwinding. Do not deliver the same request twice.
 const draining = new Set<string>();
 
+interface StopPollerPreparedStatements {
+  selectPending: Database.Statement;
+  ackRequest: Database.Statement;
+}
+
+const preparedStopStmts = new WeakMap<Database.Database, StopPollerPreparedStatements>();
+
+function getPreparedStopStatements(db: Database.Database): StopPollerPreparedStatements {
+  let stmts = preparedStopStmts.get(db);
+  if (!stmts) {
+    ensureStopRequestsTable(db);
+    stmts = {
+      selectPending: db.prepare(`
+        SELECT request_id, packet_id FROM auto_stop_requests
+        WHERE run_id = ? AND acknowledged_at IS NULL
+        ORDER BY requested_at ASC
+      `),
+      ackRequest: db.prepare(
+        `UPDATE auto_stop_requests SET acknowledged_at = ? WHERE request_id = ?`,
+      ),
+    };
+    preparedStopStmts.set(db, stmts);
+  }
+  return stmts;
+}
+
 export async function pollStopRequests(
-  dbPath: string,
+  dbOrPath: string | Database.Database,
   runId: string,
   onRunStop?: () => void,
 ): Promise<{ acknowledgedCount: number; abortedSessions: number }> {
@@ -147,14 +176,21 @@ export async function pollStopRequests(
   let abortedSessions = 0;
 
   try {
-    const pending = withDb(dbPath, db => {
-      ensureStopRequestsTable(db);
-      return db.prepare(`
-        SELECT request_id, packet_id FROM auto_stop_requests
-        WHERE run_id = ? AND acknowledged_at IS NULL
-        ORDER BY requested_at ASC
-      `).all(runId) as Array<{ request_id: string; packet_id: string | null }>;
-    });
+    let pending: Array<{ request_id: string; packet_id: string | null }>;
+    if (typeof dbOrPath === 'string') {
+      pending = withDb(dbOrPath, db => {
+        ensureStopRequestsTable(db);
+        return db.prepare(`
+          SELECT request_id, packet_id FROM auto_stop_requests
+          WHERE run_id = ? AND acknowledged_at IS NULL
+          ORDER BY requested_at ASC
+        `).all(runId) as Array<{ request_id: string; packet_id: string | null }>;
+      });
+    } else {
+      if (!dbOrPath.open) return { acknowledgedCount: 0, abortedSessions: 0 };
+      const stmts = getPreparedStopStatements(dbOrPath);
+      pending = stmts.selectPending.all(runId) as Array<{ request_id: string; packet_id: string | null }>;
+    }
 
     await Promise.all(pending.map(async req => {
       if (draining.has(req.request_id)) return;
@@ -170,10 +206,15 @@ export async function pollStopRequests(
         for (const { handle } of matches) handle.abort();
         abortedSessions += matches.length;
         await Promise.allSettled(matches.map(({ handle }) => handle.promise));
-        withDb(dbPath, db => {
-          db.prepare('UPDATE auto_stop_requests SET acknowledged_at = ? WHERE request_id = ?')
-            .run(nowISO(), req.request_id);
-        });
+        const ackedAt = nowISO();
+        if (typeof dbOrPath === 'string') {
+          withDb(dbOrPath, db => {
+            db.prepare('UPDATE auto_stop_requests SET acknowledged_at = ? WHERE request_id = ?')
+              .run(ackedAt, req.request_id);
+          });
+        } else if (dbOrPath.open) {
+          getPreparedStopStatements(dbOrPath).ackRequest.run(ackedAt, req.request_id);
+        }
         acknowledgedCount++;
       } finally {
         draining.delete(req.request_id);
@@ -189,16 +230,21 @@ export async function pollStopRequests(
 
 /**
  * Start a lightweight background poller for cross-process stop requests.
+ * When passed an already-open Database handle, DDL and statement preparation
+ * run once instead of reopening SQLite every tick.
  * The timer is unref'd so it never prevents clean Node exit.
  */
 export function startStopRequestPoller(
-  dbPath: string,
+  dbOrPath: string | Database.Database,
   runId: string,
   intervalMs: number = 250,
   onRunStop?: () => void,
 ): { stop: () => void } {
+  if (typeof dbOrPath !== 'string' && dbOrPath.open) {
+    getPreparedStopStatements(dbOrPath);
+  }
   const timer = setInterval(() => {
-    void pollStopRequests(dbPath, runId, onRunStop);
+    void pollStopRequests(dbOrPath, runId, onRunStop);
   }, intervalMs);
   timer.unref();
   return {

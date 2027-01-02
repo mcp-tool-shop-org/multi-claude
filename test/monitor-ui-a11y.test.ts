@@ -343,17 +343,40 @@ describe('Control Plane Monitor WCAG 2.2 AA & auth/polling contracts', () => {
     expect(tooltip).toContain('max-w-[calc(100vw-2rem)]');
     expect(tooltip).toContain('getBoundingClientRect');
 
-    // Persistent error toast, hover/focus pause on success, manual Close buttons (SC 2.2.1)
+    // Persistent error toast, hover/focus pause on success, manual Close buttons matching visible labels (SC 2.2.1 & SC 2.5.3)
     const toast = readMonitorFile('src/components/actions/ActionToast.tsx');
     expect(toast).toContain('if (!hasToast || !isSuccess || paused) return');
-    expect(toast).toContain('aria-label="Dismiss notification"');
-    expect(toast).toContain('aria-label="Dismiss error notification"');
+    expect(toast).toContain('aria-label="Close notification"');
+    expect(toast).toContain('aria-label="Close error notification"');
     expect(toast).toContain('onMouseEnter={handleMouseEnter}');
     expect(toast).toContain('onFocus={handleFocus}');
 
-    // Dialogs stay open on error (check result.ok before closing)
+    // Collapsible sections wrapped in <h2> with non-dangling panel container (SC 1.3.1)
+    expect(detail).toContain('<h2 className="m-0">');
+    expect(detail).toContain('<div id={panelId} hidden={!open}');
+
+    // DecisionWorkbench 7 subsection headings rendered as <h3> (SC 1.3.1)
+    for (const heading of ['Delta', 'Blockers', 'Evidence Coverage', 'Risks', 'Open Loops', 'Decision Refs', 'Decision']) {
+      expect(workbench).toMatch(new RegExp(`<h3[^>]*>${heading}</h3>`));
+    }
+
+    // Shared auto-refresh pause/resume control (SC 2.2.2) and filter count status announcements (SC 4.1.3)
+    const useApiSrc = readMonitorFile('src/hooks/useApi.ts');
+    expect(useApiSrc).toContain('useAutoRefreshControl');
+    expect(useApiSrc).toContain('toggleAutoRefreshPaused');
+    expect(useApiSrc).toContain('!pausedRef.current');
+    const layoutSrc = readMonitorFile('src/components/Layout.tsx');
+    expect(layoutSrc).toContain('useAutoRefreshControl');
+    expect(layoutSrc).toContain('aria-pressed={paused}');
+    expect(layoutSrc).toContain('Pause updates');
+    expect(layoutSrc).toContain('Resume updates');
     const queue = readMonitorFile('src/pages/QueuePage.tsx');
     expect(queue).toContain('if (result.ok) closeDialog()');
+    expect(queue).toContain('aria-atomic="true"');
+    expect(queue).toContain('{data.length} items');
+    const activity = readMonitorFile('src/pages/ActivityPage.tsx');
+    expect(activity).toContain('aria-atomic="true"');
+    expect(activity).toContain('{data.length} events');
     expect(detail).toContain('if (result.ok) closeDialog()');
     expect(detail).toContain('if (result.ok) closeDecisionDialog()');
   });

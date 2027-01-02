@@ -16,6 +16,10 @@ export class RoutingStore {
     migrateRoutingSchema(this.db);
   }
 
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
+  }
+
   // ── Routes ───────────────────────────────────────────────────────
 
   insertRoute(route: Route): void {

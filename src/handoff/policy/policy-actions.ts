@@ -155,36 +155,38 @@ export function createPolicySet(
     };
   }
 
-  const now = nowISO();
-  const version = policyStore.getNextVersion(scope);
+  return policyStore.transaction((): CreatePolicyResult => {
+    const now = nowISO();
+    const version = policyStore.getNextVersion(scope);
 
-  const ps: PolicySet = {
-    policySetId: generateId('ps'),
-    policyVersion: version,
-    status: 'validated',
-    scope,
-    content,
-    contentHash: computePolicyHash(content),
-    reason,
-    createdBy: actor,
-    createdAt: now,
-    activatedAt: null,
-    supersededAt: null,
-  };
+    const ps: PolicySet = {
+      policySetId: generateId('ps'),
+      policyVersion: version,
+      status: 'validated',
+      scope,
+      content,
+      contentHash: computePolicyHash(content),
+      reason,
+      createdBy: actor,
+      createdAt: now,
+      activatedAt: null,
+      supersededAt: null,
+    };
 
-  policyStore.insertPolicySet(ps);
+    policyStore.insertPolicySet(ps);
 
-  policyStore.insertEvent({
-    policySetId: ps.policySetId,
-    kind: 'created',
-    fromStatus: null,
-    toStatus: 'validated',
-    reason,
-    actor,
-    createdAt: now,
+    policyStore.insertEvent({
+      policySetId: ps.policySetId,
+      kind: 'created',
+      fromStatus: null,
+      toStatus: 'validated',
+      reason,
+      actor,
+      createdAt: now,
+    });
+
+    return { ok: true, policySet: ps };
   });
-
-  return { ok: true, policySet: ps };
 }
 
 // ── Activation ──────────────────────────────────────────────────────
@@ -202,7 +204,7 @@ export interface ActivateError {
 }
 
 /**
- * Activate a policy set, superseding the current active one.
+ * Activate a policy set, superseding the current active one atomically.
  */
 export function activatePolicy(
   policyStore: PolicyStore,
@@ -214,56 +216,58 @@ export function activatePolicy(
 ): ActivateResult | ActivateError {
   const { policySetId, actor, reason } = input;
 
-  const ps = policyStore.getPolicySet(policySetId);
-  if (!ps) {
-    return { ok: false, error: `Policy '${policySetId}' not found`, code: 'not_found' };
-  }
+  return policyStore.transaction((): ActivateResult | ActivateError => {
+    const ps = policyStore.getPolicySet(policySetId);
+    if (!ps) {
+      return { ok: false, error: `Policy '${policySetId}' not found`, code: 'not_found' };
+    }
 
-  if (ps.status === 'active') {
-    return { ok: false, error: `Policy '${policySetId}' is already active`, code: 'already_active' };
-  }
+    if (ps.status === 'active') {
+      return { ok: false, error: `Policy '${policySetId}' is already active`, code: 'already_active' };
+    }
 
-  if (ps.status !== 'validated' && ps.status !== 'rolled_back') {
-    return {
-      ok: false,
-      error: `Cannot activate policy in '${ps.status}' status (must be 'validated' or 'rolled_back')`,
-      code: 'invalid_status',
-    };
-  }
+    if (ps.status !== 'validated' && ps.status !== 'rolled_back') {
+      return {
+        ok: false,
+        error: `Cannot activate policy in '${ps.status}' status (must be 'validated' or 'rolled_back')`,
+        code: 'invalid_status',
+      };
+    }
 
-  const now = nowISO();
+    const now = nowISO();
 
-  // Supersede current active policy
-  const current = policyStore.getActivePolicy(ps.scope);
-  let superseded: PolicySet | null = null;
-  if (current) {
-    policyStore.updateSupersededAt(current.policySetId, now);
+    // Supersede current active policy
+    const current = policyStore.getActivePolicy(ps.scope);
+    let superseded: PolicySet | null = null;
+    if (current) {
+      policyStore.updateSupersededAt(current.policySetId, now);
+      policyStore.insertEvent({
+        policySetId: current.policySetId,
+        kind: 'superseded',
+        fromStatus: 'active',
+        toStatus: 'superseded',
+        reason: `Superseded by ${policySetId}`,
+        actor,
+        createdAt: now,
+      });
+      superseded = policyStore.getPolicySet(current.policySetId)!;
+    }
+
+    // Activate new policy
+    policyStore.updateActivatedAt(policySetId, now);
     policyStore.insertEvent({
-      policySetId: current.policySetId,
-      kind: 'superseded',
-      fromStatus: 'active',
-      toStatus: 'superseded',
-      reason: `Superseded by ${policySetId}`,
+      policySetId,
+      kind: 'activated',
+      fromStatus: ps.status,
+      toStatus: 'active',
+      reason,
       actor,
       createdAt: now,
     });
-    superseded = policyStore.getPolicySet(current.policySetId)!;
-  }
 
-  // Activate new policy
-  policyStore.updateActivatedAt(policySetId, now);
-  policyStore.insertEvent({
-    policySetId,
-    kind: 'activated',
-    fromStatus: ps.status,
-    toStatus: 'active',
-    reason,
-    actor,
-    createdAt: now,
+    const activated = policyStore.getPolicySet(policySetId)!;
+    return { ok: true, activated, superseded };
   });
-
-  const activated = policyStore.getPolicySet(policySetId)!;
-  return { ok: true, activated, superseded };
 }
 
 // ── Rollback ────────────────────────────────────────────────────────
@@ -281,7 +285,7 @@ export interface RollbackError {
 }
 
 /**
- * Rollback to a prior policy version.
+ * Rollback to a prior policy version atomically.
  * The current active policy is rolled_back, and the target is re-activated.
  */
 export function rollbackPolicy(
@@ -294,53 +298,55 @@ export function rollbackPolicy(
 ): RollbackResult | RollbackError {
   const { targetPolicySetId, actor, reason } = input;
 
-  const target = policyStore.getPolicySet(targetPolicySetId);
-  if (!target) {
-    return { ok: false, error: `Target policy '${targetPolicySetId}' not found`, code: 'not_found' };
-  }
+  return policyStore.transaction((): RollbackResult | RollbackError => {
+    const target = policyStore.getPolicySet(targetPolicySetId);
+    if (!target) {
+      return { ok: false, error: `Target policy '${targetPolicySetId}' not found`, code: 'not_found' };
+    }
 
-  if (target.status !== 'superseded') {
-    return {
-      ok: false,
-      error: `Cannot rollback to policy in '${target.status}' status (must be 'superseded')`,
-      code: 'invalid_status',
-    };
-  }
+    if (target.status !== 'superseded') {
+      return {
+        ok: false,
+        error: `Cannot rollback to policy in '${target.status}' status (must be 'superseded')`,
+        code: 'invalid_status',
+      };
+    }
 
-  const current = policyStore.getActivePolicy(target.scope);
-  if (!current) {
-    return { ok: false, error: 'No active policy to rollback from', code: 'no_active_policy' };
-  }
+    const current = policyStore.getActivePolicy(target.scope);
+    if (!current) {
+      return { ok: false, error: 'No active policy to rollback from', code: 'no_active_policy' };
+    }
 
-  const now = nowISO();
+    const now = nowISO();
 
-  // Roll back current
-  policyStore.updateStatus(current.policySetId, 'rolled_back');
-  policyStore.insertEvent({
-    policySetId: current.policySetId,
-    kind: 'rolled_back',
-    fromStatus: 'active',
-    toStatus: 'rolled_back',
-    reason: `Rolled back in favor of ${targetPolicySetId}`,
-    actor,
-    createdAt: now,
+    // Roll back current
+    policyStore.updateStatus(current.policySetId, 'rolled_back');
+    policyStore.insertEvent({
+      policySetId: current.policySetId,
+      kind: 'rolled_back',
+      fromStatus: 'active',
+      toStatus: 'rolled_back',
+      reason: `Rolled back in favor of ${targetPolicySetId}`,
+      actor,
+      createdAt: now,
+    });
+
+    // Re-activate target
+    policyStore.updateActivatedAt(targetPolicySetId, now);
+    policyStore.insertEvent({
+      policySetId: targetPolicySetId,
+      kind: 'activated',
+      fromStatus: 'superseded',
+      toStatus: 'active',
+      reason,
+      actor,
+      createdAt: now,
+    });
+
+    const rolledBack = policyStore.getPolicySet(current.policySetId)!;
+    const restored = policyStore.getPolicySet(targetPolicySetId)!;
+    return { ok: true, rolledBack, restored };
   });
-
-  // Re-activate target
-  policyStore.updateActivatedAt(targetPolicySetId, now);
-  policyStore.insertEvent({
-    policySetId: targetPolicySetId,
-    kind: 'activated',
-    fromStatus: 'superseded',
-    toStatus: 'active',
-    reason,
-    actor,
-    createdAt: now,
-  });
-
-  const rolledBack = policyStore.getPolicySet(current.policySetId)!;
-  const restored = policyStore.getPolicySet(targetPolicySetId)!;
-  return { ok: true, rolledBack, restored };
 }
 
 // ── Active policy resolver ──────────────────────────────────────────

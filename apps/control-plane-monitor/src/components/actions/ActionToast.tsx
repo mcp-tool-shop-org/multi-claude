@@ -65,7 +65,7 @@ export function ActionToast({ result, error, onDismiss }: ActionToastProps) {
             <button
               type="button"
               onClick={onDismiss}
-              aria-label="Dismiss notification"
+              aria-label="Close notification"
               className="target-min text-green-100 hover:text-white rounded border border-green-700 focus:outline-none focus:ring-2 focus:ring-white"
             >
               Close
@@ -85,7 +85,7 @@ export function ActionToast({ result, error, onDismiss }: ActionToastProps) {
             <button
               type="button"
               onClick={onDismiss}
-              aria-label="Dismiss error notification"
+              aria-label="Close error notification"
               className="target-min text-red-100 hover:text-white rounded border border-red-700 focus:outline-none focus:ring-2 focus:ring-white"
             >
               Close

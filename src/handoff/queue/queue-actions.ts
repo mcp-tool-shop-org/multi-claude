@@ -61,65 +61,67 @@ export function actOnQueueItem(
   queueStore: QueueStore,
   input: QueueActionInput,
 ): QueueActionResult | QueueActionError {
-  const item = queueStore.getQueueItem(input.queueItemId);
-  if (!item) {
-    return { ok: false, error: `Queue item '${input.queueItemId}' not found`, code: 'item_not_found' };
-  }
+  return queueStore.transaction((): QueueActionResult | QueueActionError => {
+    const item = queueStore.getQueueItem(input.queueItemId);
+    if (!item) {
+      return { ok: false, error: `Queue item '${input.queueItemId}' not found`, code: 'item_not_found' };
+    }
 
-  // Cannot act on terminal items
-  if (TERMINAL_STATUSES.has(item.status)) {
-    return { ok: false, error: `Queue item is in terminal state '${item.status}'`, code: 'item_terminal' };
-  }
+    // Cannot act on terminal items
+    if (TERMINAL_STATUSES.has(item.status)) {
+      return { ok: false, error: `Queue item is in terminal state '${item.status}'`, code: 'item_terminal' };
+    }
 
-  // Cannot act on stale items
-  if (item.status === 'stale') {
-    return { ok: false, error: 'Queue item is stale — re-derive before acting', code: 'item_stale' };
-  }
+    // Cannot act on stale items
+    if (item.status === 'stale') {
+      return { ok: false, error: 'Queue item is stale — re-derive before acting', code: 'item_stale' };
+    }
 
-  // Load the brief
-  const brief = queueStore.getBrief(item.briefId);
-  if (!brief) {
-    return { ok: false, error: `Brief '${item.briefId}' not found`, code: 'brief_not_found' };
-  }
+    // Load the brief
+    const brief = queueStore.getBrief(item.briefId);
+    if (!brief) {
+      return { ok: false, error: `Brief '${item.briefId}' not found`, code: 'brief_not_found' };
+    }
 
-  // Bind action through decision law
-  const bindResult = bindDecisionAction(handoffStore, {
-    brief,
-    action: input.action,
-    actor: input.actor,
-    reason: input.reason,
+    // Bind action through decision law
+    const bindResult = bindDecisionAction(handoffStore, {
+      brief,
+      action: input.action,
+      actor: input.actor,
+      reason: input.reason,
+    });
+
+    if (!bindResult.ok) {
+      return { ok: false, error: bindResult.error, code: 'action_failed' };
+    }
+
+    // Determine new queue status from action
+    const newStatus = actionToStatus(input.action);
+    const oldStatus = item.status;
+
+    // Update queue state
+    queueStore.updateStatus(input.queueItemId, newStatus);
+
+    // Record event
+    queueStore.insertEvent({
+      queueItemId: input.queueItemId,
+      kind: 'action_bound',
+      fromStatus: oldStatus,
+      toStatus: newStatus,
+      actor: input.actor,
+      reason: input.reason,
+      actionId: bindResult.record.actionId,
+      createdAt: nowISO(),
+    });
+
+    return {
+      ok: true,
+      queueItemId: input.queueItemId,
+      action: input.action,
+      actionId: bindResult.record.actionId,
+      newStatus,
+    };
   });
-
-  if (!bindResult.ok) {
-    return { ok: false, error: bindResult.error, code: 'action_failed' };
-  }
-
-  // Determine new queue status from action
-  const newStatus = actionToStatus(input.action);
-  const oldStatus = item.status;
-
-  // Update queue state
-  queueStore.updateStatus(input.queueItemId, newStatus);
-
-  // Record event
-  queueStore.insertEvent({
-    queueItemId: input.queueItemId,
-    kind: 'action_bound',
-    fromStatus: oldStatus,
-    toStatus: newStatus,
-    actor: input.actor,
-    reason: input.reason,
-    actionId: bindResult.record.actionId,
-    createdAt: nowISO(),
-  });
-
-  return {
-    ok: true,
-    queueItemId: input.queueItemId,
-    action: input.action,
-    actionId: bindResult.record.actionId,
-    newStatus,
-  };
 }
 
 function actionToStatus(action: DecisionAction): QueueItemStatus {
@@ -146,31 +148,34 @@ export function propagateStaleness(
   handoffStore: HandoffStore,
   queueStore: QueueStore,
 ): number {
-  const activeItems = queueStore.listQueue({ activeOnly: true });
-  let staleCount = 0;
+  const activeItems = queueStore.listQueue({ activeOnly: true }).filter(item => item.status !== 'stale');
+  if (activeItems.length === 0) return 0;
 
-  for (const item of activeItems) {
-    if (item.status === 'stale') continue;
+  return queueStore.transaction(() => {
+    const handoffIds = activeItems.map(item => item.handoffId);
+    const invalidated = handoffStore.getInvalidatedVersionsBatch(handoffIds);
+    const packetsById = handoffStore.getPacketsBatch(handoffIds);
+    let staleCount = 0;
 
-    const handoffId = item.handoffId as HandoffId;
+    for (const item of activeItems) {
+      // Check if version is invalidated
+      if (invalidated.has(`${item.handoffId}::${item.packetVersion}`)) {
+        markStale(queueStore, item, 'system', `Version ${item.packetVersion} invalidated`);
+        staleCount++;
+        continue;
+      }
 
-    // Check if version is invalidated
-    if (handoffStore.isVersionInvalidated(handoffId, item.packetVersion)) {
-      markStale(queueStore, item, 'system', `Version ${item.packetVersion} invalidated`);
-      staleCount++;
-      continue;
+      // Check if a newer version exists
+      const record = packetsById.get(item.handoffId);
+      if (record && record.currentVersion > item.packetVersion) {
+        markStale(queueStore, item, 'system', `Newer version ${record.currentVersion} available (item is v${item.packetVersion})`);
+        staleCount++;
+        continue;
+      }
     }
 
-    // Check if a newer version exists
-    const record = handoffStore.getPacket(handoffId);
-    if (record && record.currentVersion > item.packetVersion) {
-      markStale(queueStore, item, 'system', `Newer version ${record.currentVersion} available (item is v${item.packetVersion})`);
-      staleCount++;
-      continue;
-    }
-  }
-
-  return staleCount;
+    return staleCount;
+  });
 }
 
 /**
@@ -183,16 +188,20 @@ export function propagateInvalidation(
   reason: string,
 ): number {
   const items = queueStore.findByHandoffId(handoffId);
-  let affected = 0;
+  if (items.length === 0) return 0;
 
-  for (const item of items) {
-    if (item.packetVersion === packetVersion && !TERMINAL_STATUSES.has(item.status) && item.status !== 'stale') {
-      markStale(queueStore, item, 'system', `Invalidation: ${reason}`);
-      affected++;
+  return queueStore.transaction(() => {
+    let affected = 0;
+
+    for (const item of items) {
+      if (item.packetVersion === packetVersion && !TERMINAL_STATUSES.has(item.status) && item.status !== 'stale') {
+        markStale(queueStore, item, 'system', `Invalidation: ${reason}`);
+        affected++;
+      }
     }
-  }
 
-  return affected;
+    return affected;
+  });
 }
 
 function markStale(queueStore: QueueStore, item: QueueItem, actor: string, reason: string): void {
@@ -233,54 +242,56 @@ export function requeueStaleItem(
   queueItemId: string,
   actor: string,
 ): RequeueResult | RequeueError {
-  const item = queueStore.getQueueItem(queueItemId);
-  if (!item) return { ok: false, error: `Queue item '${queueItemId}' not found` };
-  if (item.status !== 'stale') return { ok: false, error: `Item is not stale (status: ${item.status})` };
+  return queueStore.transaction((): RequeueResult | RequeueError => {
+    const item = queueStore.getQueueItem(queueItemId);
+    if (!item) return { ok: false, error: `Queue item '${queueItemId}' not found` };
+    if (item.status !== 'stale') return { ok: false, error: `Item is not stale (status: ${item.status})` };
 
-  const handoffId = item.handoffId as HandoffId;
+    const handoffId = item.handoffId as HandoffId;
 
-  // Reconstruct current valid packet
-  const packet = handoffStore.reconstructPacket(handoffId);
-  if (!packet) return { ok: false, error: `Cannot reconstruct packet for '${handoffId}'` };
+    // Reconstruct current valid packet
+    const packet = handoffStore.reconstructPacket(handoffId);
+    if (!packet) return { ok: false, error: `Cannot reconstruct packet for '${handoffId}'` };
 
-  // Re-derive brief
-  const briefResult = deriveDecisionBrief({
-    store: handoffStore,
-    packet,
-    role: item.role,
-    fingerprint: item.evidenceFingerprint,
+    // Re-derive brief
+    const briefResult = deriveDecisionBrief({
+      store: handoffStore,
+      packet,
+      role: item.role,
+      fingerprint: item.evidenceFingerprint,
+    });
+
+    if (!briefResult.ok) return { ok: false, error: briefResult.error };
+
+    // Persist and enqueue
+    queueStore.insertBrief(briefResult.brief);
+
+    const newItem = deriveQueueItem(briefResult.brief);
+    queueStore.insertQueueItem(newItem);
+
+    // Clear old item
+    queueStore.updateStatus(queueItemId, 'cleared');
+    queueStore.insertEvent({
+      queueItemId,
+      kind: 'status_changed',
+      fromStatus: 'stale',
+      toStatus: 'cleared',
+      actor,
+      reason: `Re-derived as ${newItem.queueItemId}`,
+      createdAt: nowISO(),
+    });
+
+    // Record creation event for new item
+    queueStore.insertEvent({
+      queueItemId: newItem.queueItemId,
+      kind: 'created',
+      toStatus: 'pending',
+      toPriority: newItem.priorityClass,
+      actor,
+      reason: `Re-derived from stale item ${queueItemId}`,
+      createdAt: newItem.createdAt,
+    });
+
+    return { ok: true, oldItemId: queueItemId, newItem };
   });
-
-  if (!briefResult.ok) return { ok: false, error: briefResult.error };
-
-  // Persist and enqueue
-  queueStore.insertBrief(briefResult.brief);
-
-  const newItem = deriveQueueItem(briefResult.brief);
-  queueStore.insertQueueItem(newItem);
-
-  // Clear old item
-  queueStore.updateStatus(queueItemId, 'cleared');
-  queueStore.insertEvent({
-    queueItemId,
-    kind: 'status_changed',
-    fromStatus: 'stale',
-    toStatus: 'cleared',
-    actor,
-    reason: `Re-derived as ${newItem.queueItemId}`,
-    createdAt: nowISO(),
-  });
-
-  // Record creation event for new item
-  queueStore.insertEvent({
-    queueItemId: newItem.queueItemId,
-    kind: 'created',
-    toStatus: 'pending',
-    toPriority: newItem.priorityClass,
-    actor,
-    reason: `Re-derived from stale item ${queueItemId}`,
-    createdAt: newItem.createdAt,
-  });
-
-  return { ok: true, oldItemId: queueItemId, newItem };
 }

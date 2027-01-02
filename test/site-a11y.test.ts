@@ -133,15 +133,18 @@ function isAtLeastVersion(actualRange: string | undefined, minVersion: string): 
 
   it('enforces semver minimum floors for site-theme and security overrides in site/package.json', () => {
     const pkg = JSON.parse(readRepoFile('site/package.json')) as {
+      engines?: Record<string, string>;
       dependencies: Record<string, string>;
       overrides?: Record<string, string>;
     };
+    expect(pkg.engines?.node).toBe('>=22.23.4');
     expect(isAtLeastVersion(pkg.dependencies['@mcptoolshop/site-theme'], '2.4.1')).toBe(true);
     expect(isAtLeastVersion(pkg.dependencies['astro'], '7.3.3')).toBe(true);
     expect(isAtLeastVersion(pkg.dependencies['@astrojs/starlight'], '0.42.1')).toBe(true);
     expect(isAtLeastVersion(pkg.overrides?.['postcss-selector-parser'], '7.2.1')).toBe(true);
     expect(isAtLeastVersion(pkg.overrides?.['css-what'], '8.1.0')).toBe(true);
     expect(isAtLeastVersion(pkg.overrides?.['domutils'], '4.1.2')).toBe(true);
+    expect(isAtLeastVersion(pkg.overrides?.['js-yaml'], '4.3.3')).toBe(true);
     expect(isAtLeastVersion(pkg.overrides?.['semver'], '7.8.6')).toBe(true);
 
     // Verify floor helper accepts valid higher minor/patch bumps and rejects downgrades
@@ -165,6 +168,7 @@ function isAtLeastVersion(actualRange: string | undefined, minVersion: string): 
     expect(ci).toContain('npm audit --audit-level=moderate');
     expect(ci).toContain('npm --prefix site audit --audit-level=moderate');
     expect(ci).toContain('npm --prefix apps/control-plane-monitor audit --audit-level=moderate');
+    expect(ci).toMatch(/^\s{2}audit:\r?\n/m);
 
     const pages = readRepoFile('.github/workflows/pages.yml');
     expect(pages).toContain('permissions: {}');

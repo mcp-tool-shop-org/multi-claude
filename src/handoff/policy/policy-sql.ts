@@ -27,6 +27,8 @@ const POLICY_SCHEMA = `
     ON policy_sets(status);
   CREATE INDEX IF NOT EXISTS idx_policy_sets_scope
     ON policy_sets(scope);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_policy_sets_one_active_per_scope
+    ON policy_sets(scope) WHERE status = 'active';
 
   CREATE TABLE IF NOT EXISTS policy_events (
     rowid          INTEGER PRIMARY KEY AUTOINCREMENT,

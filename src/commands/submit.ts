@@ -14,10 +14,12 @@ import {
   type ActualDiff,
 } from '../runtime/reconcile.js';
 import { validateArtifactManifest, validateWriteback } from '../schema/submission.js';
+import { emitHookEvent } from '../hooks/engine.js';
 
 export interface RunSubmitOptions {
   precomputedDiff?: ActualDiff;
   db?: Database.Database;
+  emitHooks?: boolean;
 }
 
 export interface SubmitResult {
@@ -53,20 +55,24 @@ export function runSubmit(
 ): McfResult<SubmitResult> {
   const ownsDb = !options?.db;
   const db = options?.db ?? openDb(dbPath);
+  let featureIdForHook: string | null = null;
+  let failureEventReason: string | null = null;
+  let out: McfResult<SubmitResult>;
   try {
     // 1. Verify packet is in_progress
     const packet = db.prepare(`
-      SELECT packet_id, status, allowed_files, forbidden_files, contract_delta_policy,
+      SELECT packet_id, feature_id, status, allowed_files, forbidden_files, contract_delta_policy,
              knowledge_writeback_required, protected_file_access, seam_file_access
       FROM packets WHERE packet_id = ?
     `).get(packetId) as {
-      packet_id: string; status: string;
+      packet_id: string; feature_id: string; status: string;
       allowed_files: string; forbidden_files: string;
       contract_delta_policy: string; knowledge_writeback_required: number;
       protected_file_access: string; seam_file_access: string;
     } | undefined;
 
     if (!packet) return mcfError('multi-claude submit', ERR.PACKET_NOT_FOUND, `Packet '${packetId}' not found`, { packet_id: packetId });
+    featureIdForHook = packet.feature_id;
     if (packet.status !== 'in_progress') return mcfError('multi-claude submit', ERR.PACKET_NOT_IN_PROGRESS, `Packet is '${packet.status}', expected 'in_progress'`, { current_status: packet.status });
 
     // 2. Verify active claim owned by worker
@@ -78,22 +84,30 @@ export function runSubmit(
       return mcfError('multi-claude submit', ERR.NOT_OWNER, `Worker '${worker}' does not own the active claim`, { packet_id: packetId });
     }
 
+    const failAndTrack = (code: string, message: string, context: Record<string, unknown>) => {
+      failureEventReason = code;
+      return mcfError('multi-claude submit', code, message, context);
+    };
+
     // 3. Validate artifact manifest
     const artifactResult = validateArtifactManifest(artifactsJson);
     if ('error' in artifactResult) {
-      return mcfError('multi-claude submit', ERR.INVALID_ARTIFACTS, artifactResult.error, { validation_errors: [artifactResult.error] });
+      out = failAndTrack(ERR.INVALID_ARTIFACTS, artifactResult.error, { validation_errors: [artifactResult.error] });
+      return out;
     }
     const manifest = artifactResult.manifest;
 
     // 4. Check test requirement
     if (manifest.test_files.length === 0 && packet.knowledge_writeback_required) {
-      return mcfError('multi-claude submit', ERR.NO_TESTS, 'No test files in submission — tests are required', {});
+      out = failAndTrack(ERR.NO_TESTS, 'No test files in submission — tests are required', {});
+      return out;
     }
 
     // 5. Validate writeback
     const writebackResult = validateWriteback(writebackJson, packet.knowledge_writeback_required === 1);
     if ('error' in writebackResult) {
-      return mcfError('multi-claude submit', ERR.INVALID_WRITEBACK, writebackResult.error, { missing_fields: [writebackResult.error] });
+      out = failAndTrack(ERR.INVALID_WRITEBACK, writebackResult.error, { missing_fields: [writebackResult.error] });
+      return out;
     }
 
     // 6. Check file scope — all declared files (and actual worktree diff if provided) must be within allowed_files
@@ -115,7 +129,8 @@ export function runSubmit(
     for (const file of allFiles) {
       const norm = normalizeRepoPath(file);
       if (norm === null) {
-        return mcfError('multi-claude submit', ERR.SCOPE_VIOLATION, `File '${file}' is outside repository root`, { file });
+        out = failAndTrack(ERR.SCOPE_VIOLATION, `File '${file}' is outside repository root`, { file });
+        return out;
       }
       normalizedDeclared.add(norm);
     }
@@ -146,11 +161,13 @@ export function runSubmit(
       for (const raw of actualAll) {
         const norm = normalizeRepoPath(raw);
         if (norm === null) {
-          return mcfError('multi-claude submit', ERR.SCOPE_VIOLATION, `Worktree path '${raw}' is outside repository root`, { file: raw });
+          out = failAndTrack(ERR.SCOPE_VIOLATION, `Worktree path '${raw}' is outside repository root`, { file: raw });
+          return out;
         }
         const isForbidden = checkFileAgainstGlobs(norm, forbiddenGlobs);
         if (isForbidden) {
-          return mcfError('multi-claude submit', ERR.FORBIDDEN_FILE_TOUCHED, `Worktree file '${norm}' matches forbidden pattern`, { file: norm });
+          out = failAndTrack(ERR.FORBIDDEN_FILE_TOUCHED, `Worktree file '${norm}' matches forbidden pattern`, { file: norm });
+          return out;
         }
         if (!isIgnoredBuildArtifact(norm)) {
           actualNormalized.push(norm);
@@ -159,12 +176,12 @@ export function runSubmit(
 
       const undeclared = actualNormalized.filter(f => !normalizedDeclared.has(f));
       if (undeclared.length > 0) {
-        return mcfError(
-          'multi-claude submit',
+        out = failAndTrack(
           ERR.SCOPE_VIOLATION,
           `Undeclared worktree changes detected: ${undeclared.join(', ')}`,
           { undeclared_files: undeclared },
         );
+        return out;
       }
 
       filesToValidate = [...new Set([...filesToValidate, ...actualNormalized])];
@@ -173,7 +190,8 @@ export function runSubmit(
     if (allowedGlobs.length > 0) {
       for (const file of filesToValidate) {
         if (!checkFileAgainstGlobs(file, allowedGlobs)) {
-          return mcfError('multi-claude submit', ERR.SCOPE_VIOLATION, `File '${file}' is outside allowed scope`, { file, allowed_globs: allowedGlobs });
+          out = failAndTrack(ERR.SCOPE_VIOLATION, `File '${file}' is outside allowed scope`, { file, allowed_globs: allowedGlobs });
+          return out;
         }
       }
     }
@@ -181,13 +199,15 @@ export function runSubmit(
     // 7. Check forbidden files
     for (const file of filesToValidate) {
       if (checkFileAgainstGlobs(file, forbiddenGlobs)) {
-        return mcfError('multi-claude submit', ERR.FORBIDDEN_FILE_TOUCHED, `File '${file}' matches forbidden pattern`, { file });
+        out = failAndTrack(ERR.FORBIDDEN_FILE_TOUCHED, `File '${file}' matches forbidden pattern`, { file });
+        return out;
       }
     }
 
     // 8. Contract delta check
     if (packet.contract_delta_policy === 'none' && deltaRef) {
-      return mcfError('multi-claude submit', ERR.SCOPE_VIOLATION, 'Packet policy is "none" but a contract delta was declared', { policy: 'none', delta_ref: deltaRef });
+      out = failAndTrack(ERR.SCOPE_VIOLATION, 'Packet policy is "none" but a contract delta was declared', { policy: 'none', delta_ref: deltaRef });
+      return out;
     }
 
     // 9. Get attempt number for submission ID
@@ -233,7 +253,7 @@ export function runSubmit(
       `).run(generateId('tr'), packetId, worker, now);
     })();
 
-    return {
+    out = {
       ok: true,
       command: 'multi-claude submit',
       result: {
@@ -247,8 +267,17 @@ export function runSubmit(
       },
       transitions: [{ entity_type: 'packet', entity_id: packetId, from_state: 'in_progress', to_state: 'submitted' }],
     };
+    return out;
   } finally {
-    if (ownsDb) db.close();
+    if (ownsDb) {
+      db.close();
+      if (failureEventReason && featureIdForHook && options?.emitHooks !== false) {
+        emitHookEvent(dbPath, 'packet.failed', 'packet', packetId, featureIdForHook, 'advisory', {
+          source: 'submit',
+          error_code: failureEventReason,
+        });
+      }
+    }
   }
 }
 

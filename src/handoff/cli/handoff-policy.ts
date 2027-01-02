@@ -114,7 +114,8 @@ export function handoffPolicyShowCommand(): Command {
         const result = policyShow(policyStore, opts.id);
         if (!result.ok) {
           console.error(result.error);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         if (opts.json) {
           console.log(JSON.stringify(result, null, 2));
@@ -163,12 +164,14 @@ export function handoffPolicyValidateCommand(): Command {
             for (const err of result.errors) {
               console.error(`  - ${err}`);
             }
-            process.exit(1);
+            process.exitCode = 1;
+            return;
           }
         }
       } catch (err) {
         console.error(`Failed to load policy file: ${(err as Error).message}`);
-        process.exit(1);
+        process.exitCode = 1;
+        return;
       }
     });
 }
@@ -190,7 +193,8 @@ export function handoffPolicyDiffCommand(): Command {
         const result = policyDiff(policyStore, opts.id, opts.against);
         if (!result.ok) {
           console.error(result.error);
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
         if (opts.json) {
           console.log(JSON.stringify(result, null, 2));
@@ -232,7 +236,8 @@ export function handoffPolicySimulateCommand(): Command {
           for (const err of validation.errors) {
             console.error(`  - ${err}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         const result = simulatePolicy(
@@ -265,7 +270,8 @@ export function handoffPolicySimulateCommand(): Command {
         }
       } catch (err) {
         console.error(`Failed: ${(err as Error).message}`);
-        process.exit(1);
+        process.exitCode = 1;
+        return;
       } finally {
         db.close();
       }
@@ -299,7 +305,8 @@ export function handoffPolicyActivateCommand(): Command {
           } else {
             console.error(`Activation failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -343,7 +350,8 @@ export function handoffPolicyRollbackCommand(): Command {
           } else {
             console.error(`Rollback failed: ${result.error}`);
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -391,7 +399,8 @@ export function handoffPolicyCreateCommand(): Command {
               for (const err of result.errors) console.error(`  - ${err}`);
             }
           }
-          process.exit(1);
+          process.exitCode = 1;
+          return;
         }
 
         if (opts.json) {
@@ -402,7 +411,8 @@ export function handoffPolicyCreateCommand(): Command {
         }
       } catch (err) {
         console.error(`Failed: ${(err as Error).message}`);
-        process.exit(1);
+        process.exitCode = 1;
+        return;
       } finally {
         db.close();
       }

@@ -197,7 +197,8 @@ describe('Autonomous Wave Orchestrator & Single-Pass Async Diffing (a44b36e8 / 3
       verifyWorkerOutputAsync: async (path, id) => {
         const pass = ++attempts === 2;
         return runVerify(path, id, 'reviewer', 'verifier-checklist', JSON.stringify({ build: pass }),
-          pass ? 'pass' : 'fail', 'Build check', pass ? undefined : '["build failed"]');
+          pass ? 'pass' : 'fail', 'Build check', pass ? undefined : '["build failed"]',
+          undefined, undefined, { emitHooks: false });
       },
     });
     expect(run.ok && run.result.status).toBe('paused');
