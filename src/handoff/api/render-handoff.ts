@@ -40,6 +40,7 @@ export interface RenderHandoffResult {
 export interface RenderHandoffError {
   ok: false;
   error: string;
+  code?: 'not_found' | 'integrity_failed' | 'invalidated';
 }
 
 function getRenderer(role: HandoffLane) {
@@ -70,15 +71,23 @@ export function renderHandoff(
   const readResult = readHandoff(store, input.handoffId, input.version);
   if (!readResult.ok) return readResult;
 
-  const warnings: string[] = [];
+  if (!readResult.integrityValid) {
+    return {
+      ok: false,
+      error: `Refusing to render handoff '${input.handoffId}' version ${readResult.packet.packetVersion}: packet integrity check failed (content hash mismatch)`,
+      code: 'integrity_failed',
+    };
+  }
 
   if (readResult.isInvalidated) {
-    warnings.push(`WARNING: Version ${readResult.packet.packetVersion} is invalidated`);
+    return {
+      ok: false,
+      error: `Refusing to render handoff '${input.handoffId}' version ${readResult.packet.packetVersion}: version is invalidated`,
+      code: 'invalidated',
+    };
   }
 
-  if (!readResult.integrityValid) {
-    warnings.push('WARNING: Packet integrity check failed — content may have been tampered with');
-  }
+  const warnings: string[] = [];
 
   const renderer = getRenderer(input.role);
   const adapter = getAdapter(input.model);

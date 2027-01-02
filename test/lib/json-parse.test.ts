@@ -22,6 +22,7 @@ import { HandoffStore } from '../../src/handoff/store/handoff-store.js';
 import { QueueStore } from '../../src/handoff/queue/queue-store.js';
 import { ensureApprovalTableWithDb, getLatestApprovalWithDb } from '../../src/console/approval-store.js';
 import { resolveLastValidHandoffForPacket } from '../../src/handoff/api/resolve-handoff.js';
+import { computePacketHash } from '../../src/handoff/integrity/hash.js';
 
 describe('Safe JSON Parsing, Runtime Shape Guards & Encapsulation (6e97409e)', () => {
   it('validates syntax and shape with contextual errors in parseJson / parseJsonSafe / parseJsonOrDefault', () => {
@@ -141,18 +142,29 @@ describe('Safe JSON Parsing, Runtime Shape Guards & Encapsulation (6e97409e)', (
         createdAt: '2026-12-29T00:00:00Z',
         updatedAt: '2026-12-29T00:00:00Z',
       });
+      const instructions = { authoritative: ['a'], constraints: [], prohibitions: [] };
+      const scope = { projectId: 'proj-1', runId: 'run-1', sourcePacketId: 'pkt-42' };
+      const contentHash = computePacketHash({
+        summary: 'test summary',
+        instructions,
+        decisions: [],
+        rejected: [],
+        openLoops: [],
+        artifacts: [],
+        scope,
+      });
       handoffStore.insertVersion({
         handoffId: 'ho-src-1',
         packetVersion: 1,
         createdAt: '2026-12-29T00:00:00Z',
         summary: 'test summary',
-        instructionsJson: JSON.stringify({ authoritative: ['a'], constraints: [], prohibitions: [] }),
+        instructionsJson: JSON.stringify(instructions),
         decisionsJson: '[]',
         rejectedJson: '[]',
         openLoopsJson: '[]',
         artifactsJson: '[]',
-        scopeJson: JSON.stringify({ projectId: 'proj-1', runId: 'run-1', sourcePacketId: 'pkt-42' }),
-        contentHash: 'hash-1',
+        scopeJson: JSON.stringify(scope),
+        contentHash,
       });
       expect(handoffStore.findHandoffBySourcePacket('pkt-42', 'proj-1')).toBe('ho-src-1');
       const resolved = resolveLastValidHandoffForPacket(handoffStore, 'pkt-42', 'proj-1');

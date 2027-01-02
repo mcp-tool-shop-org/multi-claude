@@ -28,7 +28,7 @@ import { PolicyStore } from '../../src/handoff/policy/policy-store.js';
 import { OutcomeStore } from '../../src/handoff/outcome/outcome-store.js';
 import { CalibrationStore } from '../../src/handoff/calibration/calibration-store.js';
 import { PromotionStore } from '../../src/handoff/promotion/promotion-store.js';
-import { createPolicySet, activatePolicy } from '../../src/handoff/policy/policy-actions.js';
+import { createPolicySet, activatePolicy, resolveActivePolicy } from '../../src/handoff/policy/policy-actions.js';
 import { DEFAULT_POLICY_CONTENT } from '../../src/handoff/policy/types.js';
 import { buildCalibrationReport } from '../../src/handoff/calibration/build-calibration-report.js';
 import {
@@ -843,10 +843,55 @@ describe('Promotion Law — Phase 12', () => {
         expect(result.promotion.status).toBe('rolled_back');
         expect(result.promotion.decisionAt).toBeTruthy();
 
+        // 9be9a9fb: verify baseline policy is actually active again in PolicyStore
+        // and regressed candidate is marked rolled_back (not left active)
+        const activeAfter = resolveActivePolicy(stores.policyStore, 'global');
+        expect(activeAfter.policySetId).toBe(psId);
+        expect(stores.policyStore.getPolicySet(psId)?.status).toBe('active');
+        expect(stores.policyStore.getPolicySet(createResult.candidatePolicySetId)?.status).toBe('rolled_back');
+
         // Verify rollback event
         const events = stores.promotionStore.getEvents(promoId);
         const rollbackEvent = events.find(e => e.kind === 'rolled_back');
         expect(rollbackEvent).toBeDefined();
+      } finally {
+        stores.db.close();
+      }
+    });
+
+    it('fails closed without marking rolled_back when baseline policy cannot be restored', () => {
+      const stores = openAllStores(tempDbPath());
+      try {
+        const psId = seedPolicy(stores.policyStore);
+        const report = seedCalibrationReport(stores, psId);
+        const adjId = report.adjustments[0]!.adjustmentId;
+
+        const createResult = createCandidate(
+          stores.promotionStore, stores.calibrationStore, stores.policyStore,
+          { calibrationReportId: report.reportId, adjustmentIds: [adjId], actor: 'test', reason: 'Test' },
+        );
+        if (!createResult.ok) throw new Error('create failed');
+        const promoId = createResult.promotion.promotionId;
+        validateCandidate(stores.promotionStore, stores.policyStore, promoId, 'test');
+        startTrial(stores.promotionStore, stores.policyStore, {
+          promotionId: promoId,
+          trialScope: { kind: 'lane', lane: 'reviewer', maxDurationMs: null, maxAdmissions: null },
+          actor: 'test', reason: 'Trial',
+        });
+
+        // Corrupt baseline status to an un-restorable value ('draft')
+        stores.policyStore.updateStatus(psId, 'draft');
+
+        const result = rollbackCandidate(stores.promotionStore, stores.policyStore, {
+          promotionId: promoId,
+          actor: 'test',
+          reason: 'Regression detected',
+        });
+
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.code).toBe('restore_failed');
+        expect(stores.promotionStore.getPromotion(promoId)?.status).toBe('trial_active');
       } finally {
         stores.db.close();
       }
@@ -944,6 +989,54 @@ describe('Promotion Law — Phase 12', () => {
         expect(result.ok).toBe(false);
         if (result.ok) return;
         expect(result.code).toBe('invalid_status');
+      } finally {
+        stores.db.close();
+      }
+    });
+
+    it('restores baseline policy when rejecting a candidate after trial started (9be9a9fb)', () => {
+      const stores = openAllStores(tempDbPath());
+      try {
+        const psId = seedPolicy(stores.policyStore);
+        const report = seedCalibrationReport(stores, psId);
+        const adjId = report.adjustments[0]!.adjustmentId;
+
+        const createResult = createCandidate(
+          stores.promotionStore, stores.calibrationStore, stores.policyStore,
+          { calibrationReportId: report.reportId, adjustmentIds: [adjId], actor: 'test', reason: 'Test' },
+        );
+        if (!createResult.ok) throw new Error('create failed');
+        const promoId = createResult.promotion.promotionId;
+
+        validateCandidate(stores.promotionStore, stores.policyStore, promoId, 'test');
+        startTrial(stores.promotionStore, stores.policyStore, {
+          promotionId: promoId,
+          trialScope: { kind: 'lane', lane: 'reviewer', maxDurationMs: null, maxAdmissions: null },
+          actor: 'test', reason: 'Trial',
+        });
+        expect(resolveActivePolicy(stores.policyStore, 'global').policySetId).toBe(createResult.candidatePolicySetId);
+
+        const missingStore = rejectCandidate(stores.promotionStore, {
+          promotionId: promoId,
+          actor: 'test',
+          reason: 'Reject without store',
+        });
+        expect(missingStore.ok).toBe(false);
+        if (!missingStore.ok) expect(missingStore.code).toBe('restore_failed');
+        expect(stores.promotionStore.getPromotion(promoId)?.status).toBe('trial_active');
+
+        const result = rejectCandidate(stores.promotionStore, {
+          promotionId: promoId,
+          actor: 'test',
+          reason: 'Trial regressed',
+        }, stores.policyStore);
+
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.promotion.status).toBe('rejected');
+        expect(resolveActivePolicy(stores.policyStore, 'global').policySetId).toBe(psId);
+        expect(stores.policyStore.getPolicySet(psId)?.status).toBe('active');
+        expect(stores.policyStore.getPolicySet(createResult.candidatePolicySetId)?.status).toBe('rolled_back');
       } finally {
         stores.db.close();
       }

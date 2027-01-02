@@ -17,7 +17,7 @@ import type { CalibrationStore } from '../calibration/calibration-store.js';
 import type { PolicyStore } from '../policy/policy-store.js';
 import type { OutcomeStore } from '../outcome/outcome-store.js';
 import type { PromotionStore } from './promotion-store.js';
-import { resolveActivePolicy, createPolicySet, activatePolicy, validatePolicy } from '../policy/policy-actions.js';
+import { resolveActivePolicy, createPolicySet, activatePolicy, rollbackPolicy, validatePolicy } from '../policy/policy-actions.js';
 import type { PolicyContent } from '../policy/types.js';
 import type { PolicyAdjustment } from '../calibration/types.js';
 import type {
@@ -111,7 +111,7 @@ export interface RollbackResult {
 export interface RollbackError {
   ok: false;
   error: string;
-  code: 'not_found' | 'invalid_status';
+  code: 'not_found' | 'invalid_status' | 'restore_failed';
 }
 
 // ── 1. Create candidate ─────────────────────────────────────────────
@@ -506,6 +506,50 @@ export function promoteCandidate(
 
 // ── 7. Rollback candidate ───────────────────────────────────────────
 
+function restoreBaselinePolicy(
+  policyStore: PolicyStore,
+  promo: PromotionRecord,
+  actor: string,
+  reason: string,
+): { ok: true } | { ok: false; error: string } {
+  const active = resolveActivePolicy(policyStore, promo.scope);
+  if (active.policySetId === promo.baselinePolicySetId) {
+    return { ok: true };
+  }
+
+  const baseline = policyStore.getPolicySet(promo.baselinePolicySetId);
+  if (!baseline) {
+    return { ok: false, error: `Baseline policy '${promo.baselinePolicySetId}' not found` };
+  }
+
+  const restoreResult =
+    baseline.status === 'superseded'
+      ? rollbackPolicy(policyStore, {
+          targetPolicySetId: promo.baselinePolicySetId,
+          actor,
+          reason,
+        })
+      : activatePolicy(policyStore, {
+          policySetId: promo.baselinePolicySetId,
+          actor,
+          reason,
+        });
+
+  if (!restoreResult.ok) {
+    return { ok: false, error: restoreResult.error };
+  }
+
+  const activeAfter = resolveActivePolicy(policyStore, promo.scope);
+  if (activeAfter.policySetId !== promo.baselinePolicySetId) {
+    return {
+      ok: false,
+      error: `Baseline policy '${promo.baselinePolicySetId}' is not active after restore (active: '${activeAfter.policySetId ?? 'none'}')`,
+    };
+  }
+
+  return { ok: true };
+}
+
 /**
  * Rollback candidate — restore baseline policy and reject candidate.
  */
@@ -530,15 +574,18 @@ export function rollbackCandidate(
     return { ok: false, error: `Cannot rollback in status '${promo.status}'`, code: 'invalid_status' };
   }
 
-  // Re-activate baseline policy
-  const active = resolveActivePolicy(policyStore, promo.scope);
-  if (active.policySetId !== promo.baselinePolicySetId) {
-    // Baseline may have been superseded by candidate during trial — re-activate it
-    activatePolicy(policyStore, {
-      policySetId: promo.baselinePolicySetId,
-      actor: input.actor,
-      reason: `Rollback promotion ${promo.promotionId}: ${input.reason}`,
-    });
+  const restored = restoreBaselinePolicy(
+    policyStore,
+    promo,
+    input.actor,
+    `Rollback promotion ${promo.promotionId}: ${input.reason}`,
+  );
+  if (!restored.ok) {
+    return {
+      ok: false,
+      error: `Failed to restore baseline policy: ${restored.error}`,
+      code: 'restore_failed',
+    };
   }
 
   const now = nowISO();
@@ -558,13 +605,15 @@ export function rollbackCandidate(
     createdAt: now,
   });
 
-  return { ok: true, promotion: { ...promo, status: 'rolled_back', decisionAt: now } };
+  return { ok: true, promotion: { ...promo, status: 'rolled_back', trialEndedAt: promo.trialEndedAt ?? now, decisionAt: now } };
 }
 
 // ── 8. Reject candidate ─────────────────────────────────────────────
 
 /**
  * Reject candidate without trial or after comparison.
+ * When a trial has already started, restores the baseline policy in `policyStore`
+ * before recording rejection (failing closed if baseline cannot be restored).
  */
 export function rejectCandidate(
   promotionStore: PromotionStore,
@@ -573,6 +622,7 @@ export function rejectCandidate(
     actor: string;
     reason: string;
   },
+  policyStore?: PolicyStore,
 ): RollbackResult | RollbackError {
   const promo = promotionStore.getPromotion(input.promotionId);
   if (!promo) {
@@ -583,9 +633,39 @@ export function rejectCandidate(
     return { ok: false, error: `Cannot reject in terminal status '${promo.status}'`, code: 'invalid_status' };
   }
 
+  const trialStartedStatuses: PromotionStatus[] = [
+    'trial_active', 'trial_completed', 'promotion_eligible',
+  ];
+  if (trialStartedStatuses.includes(promo.status)) {
+    if (!policyStore) {
+      return {
+        ok: false,
+        error: `Cannot reject post-trial promotion '${promo.promotionId}' without policyStore to restore baseline policy '${promo.baselinePolicySetId}'`,
+        code: 'restore_failed',
+      };
+    }
+    const restored = restoreBaselinePolicy(
+      policyStore,
+      promo,
+      input.actor,
+      `Reject promotion ${promo.promotionId}: ${input.reason}`,
+    );
+    if (!restored.ok) {
+      return {
+        ok: false,
+        error: `Failed to restore baseline policy on reject: ${restored.error}`,
+        code: 'restore_failed',
+      };
+    }
+  }
+
   const now = nowISO();
+  const trialEndedAt = trialStartedStatuses.includes(promo.status)
+    ? (promo.trialEndedAt ?? now)
+    : (promo.trialEndedAt ?? undefined);
   promotionStore.updateStatus(promo.promotionId, {
     status: 'rejected',
+    trialEndedAt,
     decisionAt: now,
   });
   promotionStore.insertEvent({
@@ -599,7 +679,7 @@ export function rejectCandidate(
     createdAt: now,
   });
 
-  return { ok: true, promotion: { ...promo, status: 'rejected', decisionAt: now } };
+  return { ok: true, promotion: { ...promo, status: 'rejected', trialEndedAt: trialEndedAt ?? null, decisionAt: now } };
 }
 
 // ── Internal helpers ────────────────────────────────────────────────
