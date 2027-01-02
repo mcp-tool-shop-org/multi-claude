@@ -369,7 +369,8 @@ describe('Control Plane Monitor WCAG 2.2 AA & auth/polling contracts', () => {
     expect(layoutSrc).toContain('useAutoRefreshControl');
     expect(layoutSrc).toContain('aria-pressed={paused}');
     expect(layoutSrc).toContain('Pause updates');
-    expect(layoutSrc).toContain('Resume updates');
+    // WCAG 4.1.2: toggle buttons with aria-pressed must keep a static label rather than flipping text.
+    expect(layoutSrc).not.toContain('Resume updates');
     const queue = readMonitorFile('src/pages/QueuePage.tsx');
     expect(queue).toContain('if (result.ok) closeDialog()');
     expect(queue).toContain('aria-atomic="true"');

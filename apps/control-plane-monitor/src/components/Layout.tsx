@@ -45,7 +45,7 @@ export function Layout() {
             aria-pressed={paused}
             className="btn-outline target-min text-xs"
           >
-            {paused ? 'Resume updates' : 'Pause updates'}
+            Pause updates
           </button>
           <button
             type="button"

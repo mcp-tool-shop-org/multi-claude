@@ -3,12 +3,26 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { WorkerConfig, WorkerSessionResult, WorkerSessionHandle, StopReason } from './types.js';
 import { getToolProfile } from './tool-profiles.js';
+import { resolveRoleDefinition } from '../types/roles.js';
 import { WORKER_OUTPUT_INSTRUCTIONS, validateArtifactManifest, validateWriteback } from '../schema/submission.js';
 import { nowISO } from '../lib/ids.js';
 
 const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'Glob', 'Grep']);
 const WRITE_TOOLS = new Set(['Write', 'Edit']);
-const VERIFIER_ROLES = new Set(['verifier-checklist', 'verifier-analysis']);
+const VERIFIER_ROLES = new Set(['verifier', 'verifier-checklist', 'verifier-analysis']);
+
+/**
+ * Determine whether `role` is a read-only Bash role whose shell commands must
+ * stay restricted to `allowedVerificationCommands`. Resolves through the
+ * canonical role registry so all read-only core and Role-OS specialist roles
+ * are covered instead of only two hardcoded verifier slugs (4f97ee3f).
+ */
+function isReadOnlyBashRole(role: string): boolean {
+  if (VERIFIER_ROLES.has(role)) return true;
+  const def = resolveRoleDefinition(role);
+  if (!def) return false;
+  return !def.tools.includes('Write') && !def.tools.includes('Edit');
+}
 
 export interface ToolPermissionContext {
   role: string;
@@ -439,8 +453,9 @@ function evaluateBashCommand(
     return { allow: false, reason: 'Empty Bash command is not permitted' };
   }
 
-  // Verifier roles may ONLY execute declared verification commands from the pre-launch allowlist
-  if (VERIFIER_ROLES.has(ctx.role)) {
+  // Read-only Bash roles (verifiers, reviewers, sweepers, and read-only specialists)
+  // may ONLY execute declared verification commands from the pre-launch allowlist.
+  if (isReadOnlyBashRole(ctx.role)) {
     const allowed = (ctx.allowedVerificationCommands ?? []).map(c => c.trim()).filter(Boolean);
     if (allowed.includes(trimmed)) {
       return { allow: true };
