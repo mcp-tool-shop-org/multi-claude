@@ -35,9 +35,9 @@ describe('Role Renderers', () => {
 
     it('instruction blocks differ between roles', () => {
       // Worker gets authoritative + constraints + prohibitions
-      // Reviewer gets review instructions + constraints
+      // Reviewer gets review instructions + constraints + prohibitions
       // Approver gets approval context + prohibitions
-      // Recovery gets recovery instructions
+      // Recovery gets recovery instructions + constraints + prohibitions
       const blocks = new Set([
         wResult.instructionBlock,
         rResult.instructionBlock,
@@ -96,6 +96,14 @@ describe('Role Renderers', () => {
       expect(result.decisionsBlock).toContain('review for soundness');
     });
 
+    it('includes both active constraints and forbidden-file prohibitions', () => {
+      const renderer = new ReviewerRenderer();
+      const result = renderer.render({ packet });
+      expect(result.instructionBlock).toContain('## Active Constraints');
+      expect(result.instructionBlock).toContain('## Prohibitions');
+      expect(result.instructionBlock).toContain('DO NOT:');
+    });
+
     it('shows all open loops, not just worker-owned', () => {
       const testPacket = makeTestPacket({
         openLoops: [
@@ -136,6 +144,20 @@ describe('Role Renderers', () => {
       const renderer = new RecoveryRenderer();
       const result = renderer.render({ packet });
       expect(result.instructionBlock).toContain('Do NOT invent state');
+    });
+
+    it('preserves allowed-file constraints and forbidden-file prohibitions on retry', () => {
+      const renderer = new RecoveryRenderer();
+      const result = renderer.render({ packet });
+      expect(result.instructionBlock).toContain('## Constraints');
+      expect(result.instructionBlock).toContain('## Prohibitions');
+      expect(result.instructionBlock).toContain('DO NOT:');
+      for (const c of packet.instructions.constraints) {
+        expect(result.instructionBlock).toContain(c);
+      }
+      for (const p of packet.instructions.prohibitions) {
+        expect(result.instructionBlock).toContain(p);
+      }
     });
 
     it('includes packet hash for trust verification', () => {

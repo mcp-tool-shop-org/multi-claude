@@ -12,7 +12,7 @@
 import type Database from 'better-sqlite3';
 import type { DeriveHandoffInput } from '../derive/derive-handoff-packet.js';
 import type { HandoffInstructionLayer, HandoffLane } from '../schema/packet.js';
-import { isStringArray, isStringRecord, parseJsonOrDefault } from '../../lib/json-parse.js';
+import { isStringArray, isStringRecord, isUnknownArray, parseJsonOrDefault } from '../../lib/json-parse.js';
 import type { DecisionSource, RejectionSource } from '../derive/derive-decisions.js';
 import type { OpenLoopSource } from '../derive/derive-open-loops.js';
 import type { ArtifactRefSource } from '../derive/derive-artifact-refs.js';
@@ -25,6 +25,7 @@ interface ExecutionPacketRow {
   title: string;
   layer: string;
   role: string;
+  playbook_id: string;
   goal: string;
   status: string;
   acceptance_criteria: string | null;
@@ -36,8 +37,18 @@ interface ExecutionPacketRow {
   module_family: string | null;
   protected_file_access: string;
   seam_file_access: string;
+  verification_profile_id: string;
+  verification_overrides: string | null;
+  rule_profile: string | null;
   contract_delta_policy: string;
   knowledge_writeback_required: number;
+}
+
+interface VerificationStepRow {
+  command?: unknown;
+  working_dir?: unknown;
+  required?: unknown;
+  pass_condition?: unknown;
 }
 
 interface ExecutionFeatureRow {
@@ -118,6 +129,20 @@ export function bridgeExecutionPacket(
     'SELECT attempt_number, started_by, end_reason FROM packet_attempts WHERE packet_id = ? ORDER BY attempt_number',
   ).all(packetId) as ExecutionAttemptRow[];
 
+  // 4b. Read verification profile and merge packet-level verification overrides
+  const profile = packet.verification_profile_id
+    ? (db.prepare(
+      'SELECT steps FROM verification_profiles WHERE verification_profile_id = ?',
+    ).get(packet.verification_profile_id) as { steps: string } | undefined)
+    : undefined;
+  const verificationSteps: unknown[] = [];
+  if (profile) {
+    verificationSteps.push(...parseJsonOrDefault(profile.steps, isUnknownArray, []));
+  }
+  if (packet.verification_overrides) {
+    verificationSteps.push(...parseJsonOrDefault(packet.verification_overrides, isUnknownArray, []));
+  }
+
   // 5. Parse JSON fields
   const allowedFiles = safeParseArray(packet.allowed_files);
   const forbiddenFiles = safeParseArray(packet.forbidden_files);
@@ -130,7 +155,7 @@ export function bridgeExecutionPacket(
   // 6. Build instruction layer
   const instructions = buildInstructionLayer(
     packet, feature, allowedFiles, forbiddenFiles,
-    forbiddenRationale, referenceFiles, criteria,
+    forbiddenRationale, referenceFiles, criteria, verificationSteps,
   );
 
   // 7. Build summary
@@ -197,6 +222,23 @@ export function bridgeExecutionPacket(
 
 // ── Instruction mapping ──────────────────────────────────────────────
 
+function formatVerificationStep(step: unknown): string | null {
+  if (typeof step === 'string' && step.trim()) {
+    return `Verification (required): ${step.trim()}`;
+  }
+  if (!step || typeof step !== 'object') return null;
+  const s = step as VerificationStepRow;
+  if (typeof s.command !== 'string' || !s.command.trim()) return null;
+  const req = s.required === false ? 'optional' : 'required';
+  const pass = typeof s.pass_condition === 'string' && s.pass_condition.trim()
+    ? ` — pass: ${s.pass_condition.trim()}`
+    : '';
+  const cwd = typeof s.working_dir === 'string' && s.working_dir.trim()
+    ? ` (cwd: ${s.working_dir.trim()})`
+    : '';
+  return `Verification (${req}): ${s.command.trim()}${pass}${cwd}`;
+}
+
 function buildInstructionLayer(
   packet: ExecutionPacketRow,
   feature: ExecutionFeatureRow,
@@ -205,6 +247,7 @@ function buildInstructionLayer(
   forbiddenRationale: Record<string, string>,
   referenceFiles: string[],
   criteria: string[],
+  verificationSteps: unknown[],
 ): HandoffInstructionLayer {
   const authoritative: string[] = [];
   const constraints: string[] = [];
@@ -213,9 +256,22 @@ function buildInstructionLayer(
   // Goal is the primary authoritative instruction
   authoritative.push(packet.goal);
 
+  // Mandatory playbook
+  if (packet.playbook_id) {
+    authoritative.push(`Playbook: ${packet.playbook_id}`);
+  }
+
   // Acceptance criteria are authoritative
   for (const c of criteria) {
     authoritative.push(`Acceptance: ${c}`);
+  }
+
+  // Verification commands (profile + packet overrides) are authoritative
+  for (const step of verificationSteps) {
+    const formatted = formatVerificationStep(step);
+    if (formatted) {
+      authoritative.push(formatted);
+    }
   }
 
   // Context is authoritative guidance
@@ -226,6 +282,14 @@ function buildInstructionLayer(
   // Feature context
   authoritative.push(`Feature: ${feature.title} (${feature.feature_id})`);
   authoritative.push(`Layer: ${packet.layer} | Role: ${packet.role}`);
+
+  // Rule & verification profiles
+  if (packet.rule_profile) {
+    constraints.push(`Rule profile: ${packet.rule_profile}`);
+  }
+  if (packet.verification_profile_id) {
+    constraints.push(`Verification profile: ${packet.verification_profile_id}`);
+  }
 
   // File scope is a constraint
   if (allowedFiles.length > 0) {

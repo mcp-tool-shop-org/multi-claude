@@ -80,6 +80,15 @@ export class ReviewerRenderer implements RoleRenderer {
       for (const c of packet.instructions.constraints) {
         lines.push(`- ${c}`);
       }
+      lines.push('');
+    }
+
+    if (packet.instructions.prohibitions.length > 0) {
+      lines.push('## Prohibitions');
+      for (const p of packet.instructions.prohibitions) {
+        lines.push(`- DO NOT: ${p}`);
+      }
+      lines.push('');
     }
 
     return lines.join('\n');
