@@ -2,7 +2,20 @@
  * @mcptoolshop/multi-claude — Public library entrypoint.
  */
 
-export { openDb, withDb, withDbAsync, migrateDb, getSchemaVersion, setSchemaVersion, healthCheck } from './db/connection.js';
+export {
+  openDb,
+  withDb,
+  withDbAsync,
+  migrateDb,
+  CURRENT_SCHEMA_VERSION,
+  needsPacketsRoleMigration,
+  ensurePacketsRoleSchema,
+  ensureHookDecisionsSchema,
+  getSchemaVersion,
+  setSchemaVersion,
+  healthCheck,
+} from './db/connection.js';
+export { migrateAllSchemas, migrateHandoffSubsystems, type MigrationSummary } from './db/migrate-all.js';
 export { mcfError, ERR } from './lib/errors.js';
 export {
   parseJson,

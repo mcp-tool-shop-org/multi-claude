@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { readFileSync } from 'node:fs';
-import { openDb } from '../db/connection.js';
+import { openDb, ensurePacketsRoleSchema } from '../db/connection.js';
 import { mcfError, ERR } from '../lib/errors.js';
 import { isUnknownArray, parseJsonSafe } from '../lib/json-parse.js';
 import { isValidPacketId, generateId, nowISO } from '../lib/ids.js';
@@ -62,6 +62,7 @@ export function runPacketCreate(
 ): McfResult<PacketCreateResult> {
   const db = openDb(dbPath);
   try {
+    ensurePacketsRoleSchema(db);
     const feature = db.prepare('SELECT feature_id, status, repo_slug FROM features WHERE feature_id = ?').get(featureId) as { feature_id: string; status: FeatureStatus; repo_slug: string } | undefined;
 
     if (!feature) {

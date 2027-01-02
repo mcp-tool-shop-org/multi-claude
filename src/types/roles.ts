@@ -699,3 +699,39 @@ export function resolveHandoffLane(role: string): HandoffLaneName {
 export function getCanonicalRole(role: string): CoreExecutionRole | undefined {
   return resolveRoleDefinition(role)?.canonicalRole;
 }
+
+export type TransitionActorType =
+  | 'coordinator'
+  | 'architect'
+  | 'builder'
+  | 'verifier'
+  | 'integrator'
+  | 'knowledge'
+  | 'sweep'
+  | 'human'
+  | 'system';
+
+const CANONICAL_ROLE_TO_ACTOR_TYPE: Readonly<Record<CoreExecutionRole, TransitionActorType>> = {
+  architect: 'architect',
+  builder: 'builder',
+  verifier: 'verifier',
+  'verifier-checklist': 'verifier',
+  'verifier-analysis': 'verifier',
+  integrator: 'integrator',
+  coordinator: 'coordinator',
+  knowledge: 'knowledge',
+  docs: 'knowledge',
+  sweep: 'sweep',
+  reviewer: 'verifier',
+  approver: 'coordinator',
+};
+
+/**
+ * Map any registered core or Role-OS specialist role to a valid
+ * `state_transition_log.actor_type` value.
+ */
+export function resolveTransitionActorType(role: string): TransitionActorType {
+  const def = resolveRoleDefinition(role);
+  if (!def) return 'system';
+  return CANONICAL_ROLE_TO_ACTOR_TYPE[def.canonicalRole];
+}

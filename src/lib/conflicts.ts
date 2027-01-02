@@ -1,10 +1,11 @@
 import type Database from 'better-sqlite3';
+import { resolveRoleDefinition } from '../types/roles.js';
 
 /**
  * Check the role conflict matrix for a proposed claim.
  *
  * Forbidden combinations:
- * - Builder + Verifier on same packet
+ * - Builder + Verifier/Reviewer-lane role on same packet
  * - Builder + Integrator on same feature
  * - Coordinator + Builder in same session (not enforced here — session-level)
  * - Sweep + any file-modifying role in same session (not enforced here)
@@ -18,8 +19,10 @@ export function checkRoleConflict(
   worker: string,
   role: string,
 ): { conflict_type: string; conflicting_claim: string } | null {
+  const roleDef = resolveRoleDefinition(role);
+
   // Rule: Integrator must not have built any packet in this feature
-  if (role === 'integrator') {
+  if (role === 'integrator' || roleDef?.canonicalRole === 'integrator') {
     const builtPacket = db.prepare(`
       SELECT pa.attempt_id, pa.packet_id
       FROM packet_attempts pa
@@ -36,8 +39,14 @@ export function checkRoleConflict(
     }
   }
 
-  // Rule: Verifier must not have built the same packet
-  if (role === 'verifier' || role === 'verifier-checklist' || role === 'verifier-analysis') {
+  // Rule: Verifier / reviewer-lane role must not have built the same packet
+  const isReviewerOrVerifier =
+    role === 'verifier' ||
+    role === 'verifier-checklist' ||
+    role === 'verifier-analysis' ||
+    roleDef?.lane === 'reviewer';
+
+  if (isReviewerOrVerifier) {
     const builtThis = db.prepare(`
       SELECT pa.attempt_id
       FROM packet_attempts pa

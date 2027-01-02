@@ -244,7 +244,7 @@
           "path": ".github/dependabot.yml"
         },
         {
-          "hash": "55336c85ea11c0d4104493e38e89b47806e2f03264915da699be61f3f3133f61",
+          "hash": "0fef07ff9faa63c5c3c691907568ffd4c41e528f0431e4e23c487ea8409fc746",
           "path": ".github/workflows/ci.yml"
         },
         {
@@ -356,7 +356,7 @@
       "externals": 0,
       "files": [
         {
-          "hash": "e34a6737a72224abf692e8ad4a4d1c8b84318cfbf71dea34064b25bdac4d8c78",
+          "hash": "a0542b8149bcde84ae3027c7c4c14f1e6c8d909c85db4ebd163cca66271cb38a",
           "importNames": [
             {
               "form": "import",
@@ -513,7 +513,7 @@
           "exports": [
             "Layout"
           ],
-          "hash": "dc504ec358bd87f791c5139f928a9f591550f9219a93e2b12764279830cfbafa",
+          "hash": "bf7ebd878577918644e558f1c7bcc48f1686d85f380bf222951b8c72b3490624",
           "importNames": [
             {
               "form": "import",
@@ -530,6 +530,9 @@
               "specifier": "react-router-dom",
               "typeOnly": false
             }
+          ],
+          "importsFiles": [
+            "apps/control-plane-monitor/src/hooks/useApi.ts"
           ],
           "packages": [
             {
@@ -604,7 +607,7 @@
           "exports": [
             "ActionToast"
           ],
-          "hash": "f46acf98dd596ca8e513afb433a9864216bb775d9ccef6c07cb7e23cfc1217bb",
+          "hash": "7cce6df5e851b03076c56420353d21dd272fbc5bdcbb347258fdebef27537517",
           "importNames": [
             {
               "form": "import",
@@ -723,7 +726,7 @@
           "exports": [
             "DecisionWorkbench"
           ],
-          "hash": "e609c963b61174b497c9807b517295e10d53ff7132511fa77c2a465f1425b15d",
+          "hash": "81a9074a22d716a6559f7b849214e8b8b1fe397eff0522eabc4a9ab9e23af0cb",
           "importOrder": [
             "apps/control-plane-monitor/src/lib/types.ts",
             "apps/control-plane-monitor/src/components/actions/ActionTooltip.tsx"
@@ -920,22 +923,26 @@
         {
           "exports": [
             "formatDuration",
+            "setAutoRefreshPaused",
             "timeAgo",
-            "useApi"
+            "toggleAutoRefreshPaused",
+            "triggerManualRefresh",
+            "useApi",
+            "useAutoRefreshControl"
           ],
           "failurePaths": [
             {
               "in": "useApi",
               "kind": "throw",
-              "line": 47
+              "line": 92
             },
             {
               "in": "useApi",
               "kind": "catch",
-              "line": 54
+              "line": 99
             }
           ],
-          "hash": "691cbcff373191a14f17d08de39e8d8d44233d325b2111f694a7159858c05670",
+          "hash": "abeee62f0a18e60e962930feb5201386d975cd5c51891167a33782624ac261b6",
           "importNames": [
             {
               "form": "import",
@@ -952,6 +959,9 @@
                 },
                 {
                   "name": "useRef"
+                },
+                {
+                  "name": "useSyncExternalStore"
                 }
               ],
               "purl": "pkg:npm/react",
@@ -1150,7 +1160,7 @@
           "exports": [
             "ActivityPage"
           ],
-          "hash": "beb48b09ba01181b1c925a04731c41f03037b6b6235d72f347366dbb8acc46ef",
+          "hash": "ab7f012b057505aadf28e7c1338240c9170f13d94c122f44db272e5b88570d2e",
           "importNames": [
             {
               "form": "import",
@@ -1201,7 +1211,7 @@
           "exports": [
             "ItemDetailPage"
           ],
-          "hash": "66a780f538b0e93b2ef7e0416aa35bada317a58dd3c71eea31231b8274ac44c7",
+          "hash": "68dbb4ecbeebf2f4db93865d1e2fc95fe25c49b1bbfb440c4763a170aaa82d29",
           "importNames": [
             {
               "form": "import",
@@ -1342,7 +1352,7 @@
           "exports": [
             "QueuePage"
           ],
-          "hash": "dae264d27004716f5fc60fc0b37bfddef6972dbdadd0533e53d1d73900170a34",
+          "hash": "f455a19f8458869b592553243c1504d0eb90f587a64322d4b035d0e1317efbd8",
           "importNames": [
             {
               "form": "import",
@@ -1733,7 +1743,7 @@
           "path": "eslint.config.js"
         },
         {
-          "hash": "51874bc6c66d0db028693fa6e1b7041e994f193fde124fdc5f16049d4de3d36f",
+          "hash": "ede772902ac9a3a9416130b5a6b35a6b49ad58231d70bea9d1a89da91ec68a9c",
           "path": "package-lock.json"
         },
         {
@@ -1845,11 +1855,11 @@
           "path": "site/astro.config.mjs"
         },
         {
-          "hash": "295b7f6c7f2145177af4ad2d8299e1bb8ebeec0aa43c58ec75b8d249715e2eb1",
+          "hash": "e763c47e80d4f21b75c1922d543dcdb74a81519add2cd0fa676ef6c4100832b5",
           "path": "site/package-lock.json"
         },
         {
-          "hash": "bad91861a35232974b7133b78538d84a1476b951bc05ee39638357246ebf34d7",
+          "hash": "e17d09b2dde41c1bcb3b0f38e1bcfe273e560a064f6e501542755bd6c5ce4cba",
           "path": "site/package.json"
         },
         {
@@ -2085,7 +2095,7 @@
             "approveCommand",
             "runApprove"
           ],
-          "hash": "b80a547ffc49a121bf2f3b628e4e51d5b190775555e18c15b10208e4f5172bd8",
+          "hash": "1f012271bce4bed111ac0e599e166db9508ce707d4aa4b72e982470445fc2040",
           "importNames": [
             {
               "form": "import",
@@ -2100,8 +2110,17 @@
               "typeOnly": false
             }
           ],
+          "importOrder": [
+            "src/db/connection.ts",
+            "src/lib/errors.ts",
+            "src/lib/ids.ts",
+            "src/lib/transitions.ts",
+            "src/hooks/engine.ts",
+            "src/types/common.ts"
+          ],
           "importsFiles": [
             "src/db/connection.ts",
+            "src/hooks/engine.ts",
             "src/lib/errors.ts",
             "src/lib/ids.ts",
             "src/lib/transitions.ts",
@@ -2133,27 +2152,32 @@
             {
               "in": "createWorktreeAsync",
               "kind": "catch",
-              "line": 263
+              "line": 260
             },
             {
               "in": "createWorktreeAsync",
               "kind": "catch",
-              "line": 267
+              "line": 264
             },
             {
               "in": "createWorktreeAsync",
               "kind": "catch",
-              "line": 276
+              "line": 273
             },
             {
               "in": "createWorktreeAsync",
               "kind": "throw",
-              "line": 278
+              "line": 275
             },
             {
               "in": "createWorktreeAsync",
               "kind": "throw",
-              "line": 282
+              "line": 279
+            },
+            {
+              "in": "cleanupWorktree",
+              "kind": "catch",
+              "line": 291
             },
             {
               "in": "cleanupWorktree",
@@ -2161,52 +2185,47 @@
               "line": 294
             },
             {
-              "in": "cleanupWorktree",
-              "kind": "catch",
-              "line": 297
-            },
-            {
               "in": "verifyWorkerOutputAsync",
               "kind": "catch",
-              "line": 479
+              "line": 481
             },
             {
               "in": "markWorkerPhaseAFailed",
               "kind": "catch",
-              "line": 642
+              "line": 650
             },
             {
               "in": "markWorkerPhaseAFailed",
               "kind": "catch",
-              "line": 648
+              "line": 656
             },
             {
               "in": "prepareSinglePacket",
               "kind": "catch",
-              "line": 802
+              "line": 819
             },
             {
               "in": "runRetryOnce",
               "kind": "catch",
-              "line": 927
+              "line": 948
             },
             {
               "in": "executeAutoRun",
               "kind": "catch",
-              "line": 1210
+              "line": 1231
             },
             {
               "in": "executeAutoRun",
               "kind": "catch",
-              "line": 1216
+              "line": 1237
             },
             {
               "in": "resumeAutoRun",
               "kind": "catch",
-              "line": 1384
+              "line": 1405
             }
           ],
-          "hash": "89d0a31415446db3065daaf1273da6622f20c5521d049f4a860861342766e0d7",
+          "hash": "e2a229c0f02a5322346fb837828feac70393b93fc723869ae3a9b8ff248942f1",
           "importNames": [
             {
               "form": "import",
@@ -2260,7 +2279,8 @@
             "src/handoff/api/resolve-handoff.ts",
             "src/handoff/bridge/fallback-evidence.ts",
             "src/handoff/schema/packet.ts",
-            "src/types/statuses.ts"
+            "src/types/statuses.ts",
+            "src/types/roles.ts"
           ],
           "importsFiles": [
             "src/commands/claim.ts",
@@ -2288,6 +2308,7 @@
             "src/runtime/types.ts",
             "src/schema/submission.ts",
             "src/types/common.ts",
+            "src/types/roles.ts",
             "src/types/statuses.ts"
           ],
           "packages": [
@@ -2369,7 +2390,7 @@
             "runClaim",
             "runProgress"
           ],
-          "hash": "e13ec73b0479920003a6e83a3158fd03f5eb25825839df906a0edde1acde92c1",
+          "hash": "60b8f393aca3e94adabb5fb1947201bdd73d648d24f19e13d34c817f416827d8",
           "importNames": [
             {
               "form": "import",
@@ -2391,16 +2412,20 @@
             "src/lib/ids.ts",
             "src/lib/transitions.ts",
             "src/lib/conflicts.ts",
+            "src/hooks/engine.ts",
+            "src/types/roles.ts",
             "src/types/common.ts"
           ],
           "importsFiles": [
             "src/db/connection.ts",
+            "src/hooks/engine.ts",
             "src/lib/conflicts.ts",
             "src/lib/errors.ts",
             "src/lib/ids.ts",
             "src/lib/json-parse.ts",
             "src/lib/transitions.ts",
-            "src/types/common.ts"
+            "src/types/common.ts",
+            "src/types/roles.ts"
           ],
           "packages": [
             {
@@ -2516,9 +2541,14 @@
               "in": "resolveExportModel",
               "kind": "catch",
               "line": 32
+            },
+            {
+              "in": "resolveExportModel",
+              "kind": "throw",
+              "line": 36
             }
           ],
-          "hash": "ec2d28adbdc9847052d815bdc88a3e6d21c8469f69148eaadb2794950a2fc386",
+          "hash": "4089835a1b8f88c08cd9b877fd839cfdc23ae0405777222baae14ba8e7d10382",
           "importNames": [
             {
               "form": "import",
@@ -2672,7 +2702,7 @@
           "exports": [
             "consoleCommand"
           ],
-          "hash": "67f329d734e57554ef30eaf493b6cce3777d478a0942f23ef910187e1a2dc5ea",
+          "hash": "5c492630cbff65bf7aeb364c0f1181d4d5fb08fd6f435ee79f9d9c258b41f0a2",
           "importNames": [
             {
               "form": "import",
@@ -2866,7 +2896,7 @@
             "initCommand",
             "runInit"
           ],
-          "hash": "8ed8a23b1f1d95c7de76c13c4a67e7a64af40eaa645cc92a1b67ddb3e26f6d7c",
+          "hash": "524fd052cbd9c354598b06e1ca9b185db8ccf9005de77e09dcff04d99fdf5ec5",
           "importNames": [
             {
               "form": "import",
@@ -2903,50 +2933,50 @@
             {
               "in": "executeFn",
               "kind": "throw",
-              "line": 278
+              "line": 294
             },
             {
               "in": "executeFn",
               "kind": "catch",
-              "line": 283
+              "line": 299
             },
             {
               "in": "executeFn",
               "kind": "throw",
-              "line": 290
+              "line": 306
             },
             {
               "in": "completeFn",
               "kind": "throw",
-              "line": 338
+              "line": 354
             },
             {
               "in": "completeFn",
               "kind": "catch",
-              "line": 361
+              "line": 377
             },
             {
               "in": "completeFn",
               "kind": "throw",
-              "line": 368
+              "line": 384
             },
             {
               "in": "failFn",
               "kind": "throw",
-              "line": 430
+              "line": 446
             },
             {
               "in": "failFn",
               "kind": "catch",
-              "line": 445
+              "line": 461
             },
             {
               "in": "failFn",
               "kind": "throw",
-              "line": 452
+              "line": 468
             }
           ],
-          "hash": "4bf5d7f08a5e39af03d83c5558bbb3989324a25ab01d760902d828a4fe3a9ff9",
+          "hash": "a66d018d5b92d4237d503d18c075a2c5c4e191deab971b598201e912a61f930a",
           "importNames": [
             {
               "form": "import",
@@ -2961,8 +2991,17 @@
               "typeOnly": false
             }
           ],
+          "importOrder": [
+            "src/db/connection.ts",
+            "src/lib/errors.ts",
+            "src/lib/ids.ts",
+            "src/lib/json-parse.ts",
+            "src/hooks/engine.ts",
+            "src/types/common.ts"
+          ],
           "importsFiles": [
             "src/db/connection.ts",
+            "src/hooks/engine.ts",
             "src/lib/errors.ts",
             "src/lib/ids.ts",
             "src/lib/json-parse.ts",
@@ -2986,25 +3025,25 @@
             {
               "in": "runPacketReady",
               "kind": "throw",
-              "line": 212
+              "line": 217
             },
             {
               "in": "runPacketReady",
               "kind": "throw",
-              "line": 213
+              "line": 218
             },
             {
               "in": "runPacketReady",
               "kind": "catch",
-              "line": 256
+              "line": 261
             },
             {
               "in": "runPacketReady",
               "kind": "throw",
-              "line": 265
+              "line": 270
             }
           ],
-          "hash": "8617123ebd771578773adcfe6a67602d9abf80dbc08de5145cbfdc939bc1a822",
+          "hash": "1940cd991217f0f4d35b5316672c604ee1f5ea8a8f63cbf00251b9c296e351b1",
           "importNames": [
             {
               "form": "import",
@@ -3024,6 +3063,7 @@
             "src/lib/errors.ts",
             "src/lib/json-parse.ts",
             "src/lib/ids.ts",
+            "src/types/roles.ts",
             "src/types/common.ts"
           ],
           "importsFiles": [
@@ -3031,7 +3071,8 @@
             "src/lib/errors.ts",
             "src/lib/ids.ts",
             "src/lib/json-parse.ts",
-            "src/types/common.ts"
+            "src/types/common.ts",
+            "src/types/roles.ts"
           ],
           "packages": [
             {
@@ -3209,10 +3250,10 @@
             {
               "in": "runSubmit",
               "kind": "catch",
-              "line": 134
+              "line": 149
             }
           ],
-          "hash": "791f2d5050003c034432d199c82acf38c58bb9423d1f74c4b7bb37b0812c37e2",
+          "hash": "7f46b6979392a6969b9e51f7d3ec4409155e8ccc7a867d9ed46542846438ae20",
           "importNames": [
             {
               "form": "import",
@@ -3248,10 +3289,12 @@
             "src/lib/glob.ts",
             "src/lib/json-parse.ts",
             "src/runtime/reconcile.ts",
-            "src/schema/submission.ts"
+            "src/schema/submission.ts",
+            "src/hooks/engine.ts"
           ],
           "importsFiles": [
             "src/db/connection.ts",
+            "src/hooks/engine.ts",
             "src/lib/errors.ts",
             "src/lib/glob.ts",
             "src/lib/ids.ts",
@@ -3308,7 +3351,7 @@
             "runVerify",
             "verifyCommand"
           ],
-          "hash": "d18e775b409ae8115eec87ad1e3b0a82ab9f9fa4cbba285c4f2768b90a356d4d",
+          "hash": "5f8f2c8a9412f52dbd4478319f959dddff77443de8ba15f132ac6f8c2438d39a",
           "importNames": [
             {
               "form": "import",
@@ -3328,10 +3371,12 @@
             "src/lib/errors.ts",
             "src/lib/json-parse.ts",
             "src/lib/ids.ts",
+            "src/hooks/engine.ts",
             "src/types/common.ts"
           ],
           "importsFiles": [
             "src/db/connection.ts",
+            "src/hooks/engine.ts",
             "src/lib/errors.ts",
             "src/lib/ids.ts",
             "src/lib/json-parse.ts",
@@ -3370,7 +3415,7 @@
             "executeAction",
             "executeActionWithDb"
           ],
-          "hash": "c84a06abb114c74139689f09604bfb1ea0ca0badacae7b703ed2a2010c9730e0",
+          "hash": "e142bb4e5287a55db4750070d988b2113000bd2cc49cfd72f6cc53aa2a1a5a20",
           "importNames": [
             {
               "form": "import",
@@ -3734,9 +3779,10 @@
             "queryPacketDecisionTrail",
             "queryPendingApprovals"
           ],
-          "hash": "329e4ed74a5a67cf569a5d820e975907309912dcfc129242c602b902d63d7a38",
+          "hash": "49ba194e9743165faf9862a87e769ee6a6221d6d7fc48ba63ff905dfec31e11c",
           "importsFiles": [
             "src/db/connection.ts",
+            "src/hooks/engine.ts",
             "src/lib/ids.ts",
             "src/lib/json-parse.ts"
           ],
@@ -3979,15 +4025,35 @@
         },
         {
           "exports": [
+            "ensureHookDecisionsSchema",
+            "ensurePacketsRoleSchema",
             "getSchemaVersion",
             "healthCheck",
             "migrateDb",
+            "needsPacketsRoleMigration",
             "openDb",
             "setSchemaVersion",
             "withDb",
             "withDbAsync"
           ],
-          "hash": "9d85299d8bfcdf5181eebadf7859b78e5e6351f82d127377e77c745ba28032b7",
+          "failurePaths": [
+            {
+              "in": "ensurePacketsRoleSchema",
+              "kind": "throw",
+              "line": 103
+            },
+            {
+              "in": "ensurePacketsRoleSchema",
+              "kind": "throw",
+              "line": 130
+            },
+            {
+              "in": "ensurePacketsRoleSchema",
+              "kind": "throw",
+              "line": 143
+            }
+          ],
+          "hash": "a1d10d369f53a7531b83890d1a68e0dafcd9b1590e0b11867495176d750b4a1b",
           "importNames": [
             {
               "form": "import",
@@ -4002,6 +4068,9 @@
               "typeOnly": false
             }
           ],
+          "importsFiles": [
+            "src/types/roles.ts"
+          ],
           "packages": [
             {
               "manifest": "package.json",
@@ -4011,7 +4080,62 @@
           "path": "src/db/connection.ts"
         },
         {
-          "hash": "88cc0911da1ae500390802466cdcca19f5198b52e0bb0ce88417c122acf7d6b3",
+          "exports": [
+            "migrateAllSchemas",
+            "migrateHandoffSubsystems"
+          ],
+          "hash": "5efb170a8dd7d65c7edb8e2ff7289470b2fbe5bc16c9498b9d316d36f9b09c25",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 6,
+              "names": [
+                {
+                  "name": "default",
+                  "type": true
+                }
+              ],
+              "purl": "pkg:npm/better-sqlite3",
+              "specifier": "better-sqlite3",
+              "typeOnly": true
+            }
+          ],
+          "importOrder": [
+            "src/db/connection.ts",
+            "src/handoff/store/handoff-sql.ts",
+            "src/handoff/queue/queue-sql.ts",
+            "src/handoff/supervisor/supervisor-sql.ts",
+            "src/handoff/routing/routing-sql.ts",
+            "src/handoff/flow/flow-sql.ts",
+            "src/handoff/intervention/intervention-sql.ts",
+            "src/handoff/policy/policy-sql.ts",
+            "src/handoff/outcome/outcome-sql.ts",
+            "src/handoff/calibration/calibration-sql.ts",
+            "src/handoff/promotion/promotion-sql.ts"
+          ],
+          "importsFiles": [
+            "src/db/connection.ts",
+            "src/handoff/calibration/calibration-sql.ts",
+            "src/handoff/flow/flow-sql.ts",
+            "src/handoff/intervention/intervention-sql.ts",
+            "src/handoff/outcome/outcome-sql.ts",
+            "src/handoff/policy/policy-sql.ts",
+            "src/handoff/promotion/promotion-sql.ts",
+            "src/handoff/queue/queue-sql.ts",
+            "src/handoff/routing/routing-sql.ts",
+            "src/handoff/store/handoff-sql.ts",
+            "src/handoff/supervisor/supervisor-sql.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/better-sqlite3"
+            }
+          ],
+          "path": "src/db/migrate-all.ts"
+        },
+        {
+          "hash": "a630f46b292749ca830b40fa6734e85c567fde2776b449b199e5d77ce9fe60d0",
           "path": "src/db/schema.sql"
         },
         {
@@ -4100,7 +4224,7 @@
           "exports": [
             "createDecisionBrief"
           ],
-          "hash": "624678d2851f71150d9f3551f8a9874825028cf54e376ce8ba4d5bee9013695a",
+          "hash": "330768939c6b1b862ca7c9b0d3ebd9062bc6535e6751768d095c988b4b3da1b7",
           "importOrder": [
             "src/handoff/store/handoff-store.ts",
             "src/handoff/schema/packet.ts",
@@ -4364,7 +4488,7 @@
           "exports": [
             "renderHandoff"
           ],
-          "hash": "b04dbceab6f0ab4b2d70fb467864abfdf849b6b86c223651c071842653ac6691",
+          "hash": "244c162326d691f85e0616f170f23de3a03c3981379e965e7fb02cd803512f17",
           "importOrder": [
             "src/handoff/store/handoff-store.ts",
             "src/handoff/schema/packet.ts",
@@ -4399,7 +4523,7 @@
           "exports": [
             "resolveApprovalHandoff"
           ],
-          "hash": "084888075f093e2ffa99307626cb508e54f3019aafb07c208a6e2bedeef2581b",
+          "hash": "04ff0723b1f3f97d34b5309b0d6e8e548997efbabd508c3d3bb9f778e5b7b083",
           "importOrder": [
             "src/handoff/store/handoff-store.ts",
             "src/handoff/schema/packet.ts",
@@ -4423,12 +4547,14 @@
             "resolveLastValidHandoff",
             "resolveLastValidHandoffForPacket"
           ],
-          "hash": "790a0b7ba656a7d895d8b91d19181347b3dfe82fd4a4a1233bb28ce3069c6860",
+          "hash": "8434731e73963d7b34ff2a3defb0aaae85c8f4008c6d436faa129c39d1d35430",
           "importOrder": [
             "src/handoff/store/handoff-store.ts",
-            "src/handoff/schema/packet.ts"
+            "src/handoff/schema/packet.ts",
+            "src/handoff/integrity/verify-packet.ts"
           ],
           "importsFiles": [
+            "src/handoff/integrity/verify-packet.ts",
             "src/handoff/schema/packet.ts",
             "src/handoff/store/handoff-store.ts"
           ],
@@ -4496,7 +4622,7 @@
           "exports": [
             "bridgeExecutionPacket"
           ],
-          "hash": "2cad51eb5641259ce11136aafa264ceba7039d1b5795a8e9d2d82941afa2474d",
+          "hash": "618ea8f6481c4f96201b7b4b03b559c61ed0c24f99ecf4196d927fd4f91ab510",
           "importNames": [
             {
               "form": "import",
@@ -4518,7 +4644,8 @@
             "src/lib/json-parse.ts",
             "src/handoff/derive/derive-decisions.ts",
             "src/handoff/derive/derive-open-loops.ts",
-            "src/handoff/derive/derive-artifact-refs.ts"
+            "src/handoff/derive/derive-artifact-refs.ts",
+            "src/types/roles.ts"
           ],
           "importsFiles": [
             "src/handoff/derive/derive-artifact-refs.ts",
@@ -4526,7 +4653,8 @@
             "src/handoff/derive/derive-handoff-packet.ts",
             "src/handoff/derive/derive-open-loops.ts",
             "src/handoff/schema/packet.ts",
-            "src/lib/json-parse.ts"
+            "src/lib/json-parse.ts",
+            "src/types/roles.ts"
           ],
           "packages": [
             {
@@ -4739,7 +4867,7 @@
             "handoffAssignCommand",
             "handoffUnassignCommand"
           ],
-          "hash": "fe661a19469cb6c8e0a03875d6e90fb69bf0df42ae2f36dccce958cd12bd2629",
+          "hash": "4471ac06ee40018b3030d1794ebdb4270769e2bfdd2e0df74686f570a796f318",
           "importNames": [
             {
               "form": "import",
@@ -4823,7 +4951,7 @@
           "exports": [
             "handoffBriefCommand"
           ],
-          "hash": "73a9b5cc854b7820b5df360405a771a052f6d682b97caaba75467cefb04fade3",
+          "hash": "54f1d957d32b3ea1c37c9cc3c4054c1b09175c5d021067da4b14cf800c3a8c59",
           "importNames": [
             {
               "form": "import",
@@ -4866,7 +4994,7 @@
             "handoffCalibrationShowCommand",
             "handoffCalibrationsCommand"
           ],
-          "hash": "41c2acd2312a585346195adb5726d6cc62e26fee7824a28cf9f8043ec861d433",
+          "hash": "d8eb232d03969059565c8c4a042a32a140b3f3abb8b732f9923dc374cb405d71",
           "importNames": [
             {
               "form": "import",
@@ -4922,7 +5050,7 @@
             "handoffCapsCommand",
             "handoffSetCapCommand"
           ],
-          "hash": "9d8837b67b314ad251ea21018788651a39029ee95c62b3f7f6645c282a7762ac",
+          "hash": "514e9a51c8b31df73a7d6c6bb8d3424b3a288a16583a5456d72a0fc65bc9318e",
           "importNames": [
             {
               "form": "import",
@@ -4967,7 +5095,7 @@
           "exports": [
             "handoffClaimCommand"
           ],
-          "hash": "8721e252457f4f4a88ea4757bb9c34252bf8afbadab02614790e70b139c04abe",
+          "hash": "1851655b6ba4f3e7f3e7874bcc8f8c62d856a5c478aa8d09f13d718edb89a98d",
           "importNames": [
             {
               "form": "import",
@@ -5170,7 +5298,7 @@
           "exports": [
             "handoffDecideCommand"
           ],
-          "hash": "59234595666a1f518b1fc4854939c1a9f37280032998f0aa8cadc3028ba4d1a5",
+          "hash": "0e882602cde85ad251e4a48887078f75d38a68f7b060b535540f417da833b958",
           "importNames": [
             {
               "form": "import",
@@ -5217,20 +5345,20 @@
             {
               "in": "resolveTime",
               "kind": "throw",
-              "line": 65
+              "line": 66
             },
             {
               "in": "resolveTime",
               "kind": "throw",
-              "line": 70
+              "line": 71
             },
             {
               "in": "resolveTime",
               "kind": "throw",
-              "line": 77
+              "line": 78
             }
           ],
-          "hash": "4715cd5d6eb4e97015cf78055ab4ad0d32b30d28298f88c6235febbf828b9267",
+          "hash": "7a33c26e5775b954f923e8a02046acee122894f5d4a2cd9110f527dbae548fa0",
           "importNames": [
             {
               "form": "import",
@@ -5267,7 +5395,7 @@
           "exports": [
             "handoffEscalateCommand"
           ],
-          "hash": "2c6cc132dd7017caf3791df3eff5ed3489e18291b9ebebfd1361f2adffafce59",
+          "hash": "1bca31bc49200adb217b0a7b8b257210e62e1fb5571f46aff319429fa7b9b70e",
           "importNames": [
             {
               "form": "import",
@@ -5396,7 +5524,7 @@
           "exports": [
             "handoffInspectCommand"
           ],
-          "hash": "30cf649d3c8ec3763c8859ccc775e1f8fec1086949c52133355a4fa6bec3fb41",
+          "hash": "f5d19b3a5a288e5b93558f285e9811cfdc09407969831814763b4fe63c4a45d6",
           "importNames": [
             {
               "form": "import",
@@ -5436,7 +5564,7 @@
             "handoffInterveneCommand",
             "handoffResolveInterventionCommand"
           ],
-          "hash": "e0ffa29415e4c5cbad068469854401e38ee8b46e1b526bb8c2e46c318a7b7ec7",
+          "hash": "7c76ff178341ba14d4a1154ad9e0c3ae3a83835af9f7a9e343af8555cf77e5f0",
           "importNames": [
             {
               "form": "import",
@@ -5485,7 +5613,7 @@
           "exports": [
             "handoffInvalidateCommand"
           ],
-          "hash": "90660350e34928e1314f2080986e859615cbd4059dbe40ed181b44ee1d0928a7",
+          "hash": "708a4ae7419a80a4cb5fb34b340e1d8c4451bfb7cb9574a08546e40d1fc84116",
           "importNames": [
             {
               "form": "import",
@@ -5524,7 +5652,7 @@
           "exports": [
             "handoffLineageCommand"
           ],
-          "hash": "22587b7e7eb93a10063d9aa67e4db8a2e80c9819ca3a1cbe7010f5bca16ccaf2",
+          "hash": "74bbc2cdfd4c844534e869aed35ef7f567ee53dffde12510d554ab3d14af2488",
           "importNames": [
             {
               "form": "import",
@@ -5604,7 +5732,7 @@
             "handoffOutcomesCommand",
             "handoffReplayCommand"
           ],
-          "hash": "dd9ea4bbcf25b26f8b854edf4b5ec289f338e19049c33c95a1996e9079ffb811",
+          "hash": "77daafec4c6f6737e632a7551b137969f356979591c865d3f446752f62a542d1",
           "importNames": [
             {
               "form": "import",
@@ -5698,20 +5826,20 @@
             {
               "in": "handoffPolicyValidateCommand",
               "kind": "catch",
-              "line": 169
+              "line": 171
             },
             {
               "in": "handoffPolicySimulateCommand",
               "kind": "catch",
-              "line": 266
+              "line": 271
             },
             {
               "in": "handoffPolicyCreateCommand",
               "kind": "catch",
-              "line": 403
+              "line": 412
             }
           ],
-          "hash": "2069756aa85ce3a81060a3cc1ae4e787d955cc84bd43c61eb9ae4764417363bf",
+          "hash": "4a68d48f58ec2a488ec1728dbd0f647f5477b0fb24c744400bae811a7cbcdb34",
           "importNames": [
             {
               "form": "import",
@@ -5774,7 +5902,7 @@
             "handoffPromotionValidateCommand",
             "handoffPromotionsCommand"
           ],
-          "hash": "0a0bd587de9335d5701ac48352f41931bda10fcdceca005fba5df5ccd095854a",
+          "hash": "e35011e99549afb7a12e75e46d58a7ad8113eceaac8f434e145a650e6d4c9613",
           "importNames": [
             {
               "form": "import",
@@ -5876,7 +6004,7 @@
           "exports": [
             "handoffReleaseCommand"
           ],
-          "hash": "c08806b1bde3194a5f6cab10348931501644809412d7c84a73cf67b23ea1c1d4",
+          "hash": "787f165b4268933eb3db3f6eb78e36425fe31d2640ccc0274267c497613fe5f3",
           "importNames": [
             {
               "form": "import",
@@ -5915,7 +6043,7 @@
           "exports": [
             "handoffRenderCommand"
           ],
-          "hash": "b74aaac25a35fc29a27c0d8df7fc05f814bfdcd8d96a0fbfa1bad7af70ea9f75",
+          "hash": "1eece654d261609006df2e7f21e027fc7deddde820a87bfabe63ad161d81436d",
           "importNames": [
             {
               "form": "import",
@@ -5954,7 +6082,7 @@
           "exports": [
             "handoffRequeueCommand"
           ],
-          "hash": "b70c0f2435c83c4c7d580e2145dd2cb044ad086b82017e4e4a26cca74c36cc15",
+          "hash": "aa14ea773b90f06a2703553472bae0cf1ffcacaddd0f2896f283edb875a7d829",
           "importNames": [
             {
               "form": "import",
@@ -5993,7 +6121,7 @@
           "exports": [
             "handoffRerouteCommand"
           ],
-          "hash": "e781a0647165c996a3a7885600daef211d46be95add63aff3b9f6586497c345e",
+          "hash": "0edc6267b6c733d12d27dd8c54e4da6f22f7be4bcd222dd616bde690390d03d8",
           "importNames": [
             {
               "form": "import",
@@ -6034,7 +6162,7 @@
           "exports": [
             "handoffRouteCommand"
           ],
-          "hash": "3e02e2fea2b6362c950e758da2147d910aa535ef7a2aab473630c194cc454ade",
+          "hash": "274b940b8801ea83c45625395711d3541b7b0544ee8c58e8096b9d09df4f9580",
           "importNames": [
             {
               "form": "import",
@@ -6107,7 +6235,7 @@
           "exports": [
             "handoffShowCommand"
           ],
-          "hash": "ed4c8725f6b796615ecf647a570e87155747c6fabe50170f1206c8a58707dc56",
+          "hash": "85a389f76351878d3a4b41fc89eab069ae0661c9bf2620b079804d21108c326d",
           "importNames": [
             {
               "form": "import",
@@ -6381,7 +6509,7 @@
             "resurfaceOverflow",
             "setLaneCap"
           ],
-          "hash": "7924517c9ce1beb449021c36a0bf307d5b5fa93e1aaa8a703c222e2c81cb4dab",
+          "hash": "c005ac2556a26db871ae2f72399d50eaa6450476b6151c024f7fd024a0673762",
           "importOrder": [
             "src/handoff/queue/queue-store.ts",
             "src/handoff/queue/types.ts",
@@ -6435,7 +6563,7 @@
           "path": "src/handoff/flow/flow-sql.ts"
         },
         {
-          "hash": "1dc4c72499a1ba95b80c8847707a80a740d8dfa88e3072efe23df4bfc0b17871",
+          "hash": "ab19e867024ea44589ab747232c04c51a751b5aeb0120980a1d08a7d2e990104",
           "importNames": [
             {
               "form": "import",
@@ -6928,7 +7056,7 @@
             "simulatePolicy",
             "validatePolicy"
           ],
-          "hash": "3fb14f0a484cdf972db14858d03eb57072a6c33104115b8b05f5581692c164df",
+          "hash": "eb1a93291b289d5c77b695893b92ac9df1e7a7f77d5237bad79124767349c4f8",
           "importOrder": [
             "src/handoff/routing/types.ts",
             "src/handoff/flow/flow-store.ts",
@@ -6961,7 +7089,7 @@
           "exports": [
             "migratePolicySchema"
           ],
-          "hash": "f1bfb0450c4927a5ac252f04d67a0c31a46e3d2b0bdbf05e22cfe9834f496619",
+          "hash": "bdfaab5ecc12963bfb08112d7d4a5385ffccb0e4b31177473b7b7f82cc7912c1",
           "importNames": [
             {
               "form": "import",
@@ -6986,7 +7114,7 @@
           "path": "src/handoff/policy/policy-sql.ts"
         },
         {
-          "hash": "da351f07824ac922b1fb7511b593cdcf238eca1089285072c674463a2d55745e",
+          "hash": "8c67d81158c5990c54f589d2d74d736c626ff901d7968ddb6670183bff8390ec",
           "importNames": [
             {
               "form": "import",
@@ -7043,7 +7171,7 @@
             "stopTrial",
             "validateCandidate"
           ],
-          "hash": "c70cb8a76528724f1767d17a5be3a64c8ec0755d2d994822e26f7bbd493a4c34",
+          "hash": "7bfe7dce91c42555ce4339b0401814dbf3b37e85e5b6f70ee7bc4a947fddeb34",
           "importOrder": [
             "src/handoff/calibration/calibration-store.ts",
             "src/handoff/policy/policy-store.ts",
@@ -7097,7 +7225,7 @@
           "path": "src/handoff/promotion/promotion-sql.ts"
         },
         {
-          "hash": "ff48dcd590f8baeac4297c091f21a58fef7f6c4bfba6971cb8e028f8454e56ae",
+          "hash": "92016e9494488b1a8f28b722296f115bf1cfe08c6d6585aaa1cc6b871bb9feb3",
           "importNames": [
             {
               "form": "import",
@@ -7166,7 +7294,7 @@
             "propagateStaleness",
             "requeueStaleItem"
           ],
-          "hash": "dd98cab4ea1420e87ee1a0a3f0df7b5068e6940155fb0bf592a26586594e4d2f",
+          "hash": "412eec777805bdcc3f53d67190b3742800d4121e1ee37b2cccb21abed21f3368",
           "importOrder": [
             "src/handoff/store/handoff-store.ts",
             "src/handoff/schema/packet.ts",
@@ -7220,7 +7348,7 @@
           "path": "src/handoff/queue/queue-sql.ts"
         },
         {
-          "hash": "e3c048c2913bcc95320c534fac6eb1c3eac1bbba3e5eaa0564c51a84a225bd0c",
+          "hash": "8e63a1054f30ba541c216529448cc1d57c57555acb298a987728f27971fe82dd",
           "importNames": [
             {
               "form": "import",
@@ -7319,7 +7447,7 @@
           "path": "src/handoff/render/role/approver-renderer.ts"
         },
         {
-          "hash": "3ca962560b6a8ee557353a7d5af904351c45a82298fc6609b88ab2872be745a2",
+          "hash": "02855dcad342a69343c3562e23aeb1bef482575bd463f641069e79999ef4f3ba",
           "importOrder": [
             "src/handoff/schema/render.ts",
             "src/handoff/schema/packet.ts",
@@ -7333,7 +7461,7 @@
           "path": "src/handoff/render/role/recovery-renderer.ts"
         },
         {
-          "hash": "fe1cea6d7d1c9a43533e25c4900706d786796fa9a247dbd83428a245aa484671",
+          "hash": "ab79f999789d2b2953b13b451405160e674e69d4c9d424d945463594a312e8b9",
           "importOrder": [
             "src/handoff/schema/render.ts",
             "src/handoff/schema/packet.ts",
@@ -7382,7 +7510,7 @@
             "resurfaceDeferredRoutes",
             "unassignTarget"
           ],
-          "hash": "ee5f1708e65143f58bffda37733768805db410923ecc09cdc37df4779140ea01",
+          "hash": "686e2bb0e01d28440b1a1912e8b72d03d3cb062efafe581339be03db3ec6ffaf",
           "importOrder": [
             "src/handoff/queue/queue-store.ts",
             "src/handoff/queue/types.ts",
@@ -7430,7 +7558,7 @@
           "path": "src/handoff/routing/routing-sql.ts"
         },
         {
-          "hash": "a545550b2216f097af6e7c9915a380658cfdf997c280ccbac26123d6d712a160",
+          "hash": "ce7a28f02f25432ba98cdec3a6321dcf099110fbcf14b355f3d800d57d84eac2",
           "importNames": [
             {
               "form": "import",
@@ -7539,7 +7667,7 @@
           "path": "src/handoff/store/handoff-sql.ts"
         },
         {
-          "hash": "aacf22e1ed74ceb2866c69e752bcc1c774a7ca8d0bf55961196c64bfab242e2c",
+          "hash": "794a15f44be70ad1c46413663f2de3778a8565d12a5e997a753265bcbebf5ed6",
           "importNames": [
             {
               "form": "import",
@@ -7614,6 +7742,10 @@
           "path": "src/handoff/store/migrations/008_handoff_approvals.sql"
         },
         {
+          "hash": "66af5e93874a7470d95613f8e90c7aa04056180dbebecfdcdfd05d179030a1bd",
+          "path": "src/handoff/store/migrations/009_source_packet_index.sql"
+        },
+        {
           "exports": [
             "claimQueueItem",
             "deferClaim",
@@ -7624,7 +7756,19 @@
             "resolveNextItem",
             "sweepExpiredLeases"
           ],
-          "hash": "ea346b1f6792a31ddbaa4308a56ac919e47a3c5bc19e2f942f10b5d11a9e90b3",
+          "failurePaths": [
+            {
+              "in": "claimQueueItem",
+              "kind": "catch",
+              "line": 173
+            },
+            {
+              "in": "claimQueueItem",
+              "kind": "throw",
+              "line": 181
+            }
+          ],
+          "hash": "e0d29bd690a5f75a4d410f1dbdba555559a4b631ab2a8928959272fb5e73a00b",
           "importsFiles": [
             "src/handoff/queue/queue-store.ts",
             "src/handoff/queue/types.ts",
@@ -7638,7 +7782,7 @@
           "exports": [
             "migrateSupervisorSchema"
           ],
-          "hash": "8d32597c37d1b051568ba9a55edde2432b24e187b86e805b3da7e672c43aee62",
+          "hash": "941938c6fbd7767f3db746d1cdff4a5d8fb2cbf9e246fb029273aa3d3872224d",
           "importNames": [
             {
               "form": "import",
@@ -7663,7 +7807,7 @@
           "path": "src/handoff/supervisor/supervisor-sql.ts"
         },
         {
-          "hash": "ff11ad793814c7f9abbfc0ca62dbe9e869fd9d4113ebc7f5d54ee01e9990da97",
+          "hash": "9237aa835ee06f6c268fbb9586112a0e32a5211cbaca579807b400900a3cff18",
           "importNames": [
             {
               "form": "import",
@@ -7720,7 +7864,7 @@
           "exports": [
             "evaluateConditions"
           ],
-          "hash": "200a4c7c0241e69d28e2a97cfae52c1d3787c7751cfb92461df6868df879954b",
+          "hash": "21032aea56022ada07427266438f100644c2808ef636177707a386536680a531",
           "importsFiles": [
             "src/db/connection.ts",
             "src/lib/json-parse.ts"
@@ -7730,6 +7874,7 @@
         {
           "exports": [
             "emitHookEvent",
+            "ensureHookDecisionsTable",
             "getRecentDecisions",
             "processHookEvent",
             "resolveDecision"
@@ -7738,20 +7883,20 @@
             {
               "in": "processHookEvent",
               "kind": "catch",
-              "line": 129
+              "line": 104
             },
             {
               "in": "getRecentDecisions",
               "kind": "catch",
-              "line": 172
+              "line": 147
             },
             {
               "in": "resolveDecision",
               "kind": "catch",
-              "line": 191
+              "line": 166
             }
           ],
-          "hash": "ae33fd13d8500b118030378562f4cb1802a12cfa8df0903d8c6eb760587f8db4",
+          "hash": "6835f886e9d054cd5fae0374285fea42555d1bf94acede4f4c03170988881f1d",
           "importNames": [
             {
               "form": "import",
@@ -7801,7 +7946,7 @@
           "exports": [
             "evaluatePolicy"
           ],
-          "hash": "2b3d8de85b17f791e59dfad08b01446a2cf1ab1f14a52ed022cbac1c345e780a",
+          "hash": "e12badd1127c2ebc38164a5d232ca83add5122dc8739568a0dd5ae42bab9266a",
           "importOrder": [
             "src/hooks/events.ts",
             "src/hooks/conditions.ts",
@@ -7815,9 +7960,10 @@
           "path": "src/hooks/policy.ts"
         },
         {
-          "hash": "02e2ee71b681c772b5f554e582d5dc7f3f62041373b11d2d2a6f587e648817a9",
+          "hash": "e31e2f71fb1f6edcabc176c3c178774e04b2aa5712250641bccc00b08f790804",
           "importOrder": [
             "src/db/connection.ts",
+            "src/db/migrate-all.ts",
             "src/lib/errors.ts",
             "src/lib/json-parse.ts",
             "src/schema/submission.ts",
@@ -7828,6 +7974,7 @@
           ],
           "importsFiles": [
             "src/db/connection.ts",
+            "src/db/migrate-all.ts",
             "src/handoff/index.ts",
             "src/lib/errors.ts",
             "src/lib/json-parse.ts",
@@ -7843,7 +7990,7 @@
           "exports": [
             "checkRoleConflict"
           ],
-          "hash": "fed6c6e5fdaaa60af687bba1a9fb1836946419efd4abfca0759c17d9fda6eab8",
+          "hash": "945dab16d4bcb74fba4cebbe72bd573845269c909748842789766c88dbc6e845",
           "importNames": [
             {
               "form": "import",
@@ -7858,6 +8005,9 @@
               "specifier": "better-sqlite3",
               "typeOnly": true
             }
+          ],
+          "importsFiles": [
+            "src/types/roles.ts"
           ],
           "packages": [
             {
@@ -7969,7 +8119,7 @@
           "exports": [
             "executeDecision"
           ],
-          "hash": "aa47273f95588efbe9fe57ddff901adaab22fb4e4f6573a2e105343b913d99a3",
+          "hash": "eccf1e2eecd0f7d5817049d0b327211e4522b1f0236bd5f7fb4339dd6fb8567f",
           "importOrder": [
             "src/handoff/store/handoff-store.ts",
             "src/handoff/queue/queue-store.ts",
@@ -8321,70 +8471,70 @@
             {
               "in": "app.locals.closeStores",
               "kind": "catch",
-              "line": 167
+              "line": 154
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 242
+              "line": 229
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 269
+              "line": 256
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 284
+              "line": 271
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 295
+              "line": 282
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 311
+              "line": 298
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 333
+              "line": 320
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 351
+              "line": 338
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 367
+              "line": 354
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 383
+              "line": 370
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 399
+              "line": 386
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 415
+              "line": 402
             },
             {
               "in": "createMonitorServer",
               "kind": "catch",
-              "line": 434
+              "line": 421
             }
           ],
-          "hash": "32ac3cb905653a9ef0896966cb8c95d9582cb7d965beb6dbd23313e3c5196ada",
+          "hash": "d691cf846e30d5ff0f3ebc2173b57c4d5394acc9df704091d24197cb1d517239",
           "importNames": [
             {
               "form": "import",
@@ -8413,7 +8563,7 @@
           ],
           "importOrder": [
             "src/db/connection.ts",
-            "src/handoff/store/handoff-sql.ts",
+            "src/db/migrate-all.ts",
             "src/handoff/store/handoff-store.ts",
             "src/handoff/queue/queue-store.ts",
             "src/handoff/supervisor/supervisor-store.ts",
@@ -8440,6 +8590,7 @@
           ],
           "importsFiles": [
             "src/db/connection.ts",
+            "src/db/migrate-all.ts",
             "src/handoff/calibration/calibration-store.ts",
             "src/handoff/flow/flow-store.ts",
             "src/handoff/intervention/intervention-store.ts",
@@ -8449,7 +8600,6 @@
             "src/handoff/queue/queue-store.ts",
             "src/handoff/routing/routing-store.ts",
             "src/handoff/routing/types.ts",
-            "src/handoff/store/handoff-sql.ts",
             "src/handoff/store/handoff-store.ts",
             "src/handoff/supervisor/supervisor-store.ts",
             "src/monitor/commands/claim-item.ts",
@@ -8791,29 +8941,44 @@
             {
               "in": "resolveCanonicalPath",
               "kind": "catch",
-              "line": 49
+              "line": 41
+            },
+            {
+              "in": "resolveCanonicalPath",
+              "kind": "catch",
+              "line": 60
+            },
+            {
+              "in": "resolveCanonicalPath",
+              "kind": "catch",
+              "line": 67
+            },
+            {
+              "in": "resolveCanonicalPath",
+              "kind": "catch",
+              "line": 76
             },
             {
               "in": "recordDeniedToolCall",
               "kind": "catch",
-              "line": 110
+              "line": 138
             },
             {
               "in": "classifyOutput",
               "kind": "catch",
-              "line": 321
+              "line": 733
             },
             {
               "in": "launchWorkerSession",
               "kind": "catch",
-              "line": 438
+              "line": 850
             }
           ],
-          "hash": "d53e3b9764deef46707ae6482c7827ce1f8d928e21f2a36e3ea922e6b0d8efc0",
+          "hash": "385339e518a472dbc2eff4adff2a2d1a3805395c0106cca3dd4c594441f4f524",
           "importNames": [
             {
               "form": "dynamic",
-              "line": 395,
+              "line": 807,
               "names": [
                 {
                   "name": "*"
@@ -8864,15 +9029,15 @@
             {
               "in": "pollStopRequests",
               "kind": "catch",
-              "line": 176
+              "line": 223
             },
             {
               "in": "isProcessAlive",
               "kind": "catch",
-              "line": 210
+              "line": 263
             }
           ],
-          "hash": "40b227e4e8a968f629ddcfa94b838017f9416d8925ae75a920abf2233eb63ed2",
+          "hash": "296542c0cd6c9d47ee19471732e283367b922153b977fe23829f74c7e2d0a3e9",
           "importNames": [
             {
               "form": "import",
@@ -8914,10 +9079,13 @@
             {
               "in": "getToolProfile",
               "kind": "throw",
-              "line": 50
+              "line": 28
             }
           ],
-          "hash": "2e0d44eaac6b734090a7ebebdbbedb36e719d193d6bc2e3f9672572bacd113d5",
+          "hash": "6cbfad8b9f9cf50d1542ab4f8657411d2c7d957969fb5d28b46804434c5d2292",
+          "importsFiles": [
+            "src/types/roles.ts"
+          ],
           "path": "src/runtime/tool-profiles.ts"
         },
         {
@@ -8962,7 +9130,10 @@
           "path": "src/types/approval.ts"
         },
         {
-          "hash": "1cd7e7b7d987bc02748379a12ee01fbda500de98369eec523ce1fd92a6e0722b",
+          "hash": "303fb111ff87c60ad5031b4608f8b2b3769180b72255add68826bf21c004be8d",
+          "importsFiles": [
+            "src/types/roles.ts"
+          ],
           "path": "src/types/common.ts"
         },
         {
@@ -9003,10 +9174,24 @@
         },
         {
           "exports": [
+            "getCanonicalRole",
+            "isValidRole",
+            "resolveHandoffLane",
+            "resolveRoleDefinition",
+            "resolveTransitionActorType"
+          ],
+          "hash": "0ea8390c7aad7491368fd3f0ac9ea69838b35ae525a63187ebf0f1b17e88d0df",
+          "path": "src/types/roles.ts"
+        },
+        {
+          "exports": [
             "getModelForRole",
             "isTerminalRunStatus"
           ],
-          "hash": "7a7377485aa6d1da16b84de974abc9ac977cc198bad02594d47358b659afd7ae",
+          "hash": "7d4c634d9d947f5155ff2e3a2014e14e47ade8b9ab9e5febd2f74359c8decc62",
+          "importsFiles": [
+            "src/types/roles.ts"
+          ],
           "path": "src/types/statuses.ts"
         }
       ],
@@ -9018,7 +9203,7 @@
       "origin": "authored",
       "outsidePlaces": [
         {
-          "reads": 164,
+          "reads": 169,
           "where": [
             "caller"
           ],
@@ -9039,13 +9224,13 @@
           "writes": 0
         }
       ],
-      "outsideReads": 166,
+      "outsideReads": 171,
       "outsideWrites": 9,
       "role": "code",
       "testRunners": [
         "vitest"
       ],
-      "testedBy": 81,
+      "testedBy": 84,
       "unresolvedSites": 0
     },
     {
@@ -9108,7 +9293,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "b9f10a457159737d63277bb2336d827940dcc78eac65f5b02d00150bb0ad61ca",
+          "hash": "d6b78973828b14104526135a8ab56a3ceebe8a7a4c7ac2c822a7ced9d0f30643",
           "importNames": [
             {
               "form": "import",
@@ -9139,7 +9324,10 @@
             }
           ],
           "importOrder": [
+            "src/runtime/sdk-runtime.ts",
+            "src/runtime/session-registry.ts",
             "src/commands/init.ts",
+            "src/commands/verify.ts",
             "src/commands/feature.ts",
             "src/commands/packet.ts",
             "src/commands/approve.ts",
@@ -9154,9 +9342,15 @@
             "src/commands/feature.ts",
             "src/commands/init.ts",
             "src/commands/packet.ts",
+            "src/commands/verify.ts",
             "src/db/connection.ts",
             "src/lib/errors.ts",
+            "src/runtime/sdk-runtime.ts",
+            "src/runtime/session-registry.ts",
             "src/runtime/types.ts"
+          ],
+          "names": [
+            "bin/multi-claude.ts"
           ],
           "packages": [
             {
@@ -10387,6 +10581,114 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "38cce57832a83f9b02ba9acd4f6cdb1dad0b342b683ab89e1ca2192c586eef59",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "afterEach"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "src/db/connection.ts",
+            "src/hooks/conditions.ts",
+            "src/hooks/engine.ts",
+            "src/console/hook-feed.ts",
+            "src/commands/approve.ts",
+            "src/commands/claim.ts",
+            "src/commands/submit.ts",
+            "src/commands/verify.ts",
+            "src/commands/promote.ts",
+            "src/commands/integrate.ts",
+            "src/console/action-executor.ts",
+            "src/commands/console.ts",
+            "src/commands/console-export.ts",
+            "src/runtime/session-registry.ts",
+            "src/handoff/store/handoff-store.ts",
+            "src/handoff/api/create-handoff.ts",
+            "src/handoff/queue/queue-store.ts",
+            "src/handoff/supervisor/supervisor-store.ts",
+            "src/handoff/routing/routing-store.ts",
+            "src/handoff/flow/flow-store.ts",
+            "src/handoff/policy/policy-store.ts",
+            "src/handoff/policy/types.ts",
+            "src/handoff/policy/policy-actions.ts",
+            "src/handoff/supervisor/supervisor-actions.ts",
+            "src/handoff/routing/routing-actions.ts",
+            "src/handoff/flow/flow-actions.ts",
+            "src/handoff/queue/queue-actions.ts",
+            "src/handoff/cli/handoff-assign.ts",
+            "src/handoff/cli/handoff-claim.ts",
+            "src/handoff/cli/handoff-policy.ts",
+            "src/handoff/cli/handoff-promote.ts",
+            "src/monitor/commands/decide-item.ts",
+            "src/handoff/decision/derive-decision-brief.ts",
+            "src/handoff/queue/derive-queue-item.ts",
+            "src/handoff/schema/packet.ts"
+          ],
+          "importsFiles": [
+            "src/commands/approve.ts",
+            "src/commands/claim.ts",
+            "src/commands/console-export.ts",
+            "src/commands/console.ts",
+            "src/commands/integrate.ts",
+            "src/commands/promote.ts",
+            "src/commands/submit.ts",
+            "src/commands/verify.ts",
+            "src/console/action-executor.ts",
+            "src/console/hook-feed.ts",
+            "src/db/connection.ts",
+            "src/handoff/api/create-handoff.ts",
+            "src/handoff/cli/handoff-assign.ts",
+            "src/handoff/cli/handoff-claim.ts",
+            "src/handoff/cli/handoff-policy.ts",
+            "src/handoff/cli/handoff-promote.ts",
+            "src/handoff/decision/derive-decision-brief.ts",
+            "src/handoff/flow/flow-actions.ts",
+            "src/handoff/flow/flow-store.ts",
+            "src/handoff/policy/policy-actions.ts",
+            "src/handoff/policy/policy-store.ts",
+            "src/handoff/policy/types.ts",
+            "src/handoff/queue/derive-queue-item.ts",
+            "src/handoff/queue/queue-actions.ts",
+            "src/handoff/queue/queue-store.ts",
+            "src/handoff/routing/routing-actions.ts",
+            "src/handoff/routing/routing-store.ts",
+            "src/handoff/schema/packet.ts",
+            "src/handoff/store/handoff-store.ts",
+            "src/handoff/supervisor/supervisor-actions.ts",
+            "src/handoff/supervisor/supervisor-store.ts",
+            "src/hooks/conditions.ts",
+            "src/hooks/engine.ts",
+            "src/monitor/commands/decide-item.ts",
+            "src/runtime/session-registry.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "test/gg6-multi-claude-hardening.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "hash": "2c3aa41165a054f7059f544af3e9f37be569b3e6feda8f75d28367b610e129c2",
           "importNames": [
             {
@@ -10482,7 +10784,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "1218f5917b0ef76ce847597f9ec12c0140aa6419d3dbb0686c43c46ef4cc6875",
+          "hash": "d24b9b9706c014c0e3123f05b35d625ec0e58bb8bc0ac930121ed549f5d09533",
           "importNames": [
             {
               "form": "import",
@@ -11332,7 +11634,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "77e1cf9ad93a88cd62f9a94d085aa0f20537e5262aa703051835a27e73f1bcfa",
+          "hash": "ef7d3871ea8e30748112891bed4666d28776606aa5fc0900663e69250ec02db5",
           "importNames": [
             {
               "form": "import",
@@ -11407,7 +11709,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "25ae323de0cea9bbd06903af613b07bec56c27985e53c06e190128ef3aad1c77",
+          "hash": "25dc86cc2fcd17d74bd4d2420088df736925e2cdad0dbaf67af601072f21007d",
           "importNames": [
             {
               "form": "import",
@@ -11466,7 +11768,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "8d4e1e755ad762044ac56713ff5032ff51708a4ba2a7dc2e44532b4c5d44563d",
+          "hash": "649862867e9dcd02de60d875719e3ecd3068f915130a5949d93fada5646037cf",
           "importNames": [
             {
               "form": "import",
@@ -11769,7 +12071,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "9b334489bc7a32a7ee07c9c45d99380d81a79195e39d4defe8dac9f7e6c40e8b",
+          "hash": "b41d2f3ec7f8a362b65c352570ce78c6472c4614a97892dd75bca0fab1d28fcb",
           "importNames": [
             {
               "form": "import",
@@ -11812,7 +12114,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "2e79a33fe7321cf6340a9fefa6507bd0fbde271824e2fc2ed28a1a87e86f5b31",
+          "hash": "2b355d26d0c818c56acabd7e5d9c4a61fe465e76ccfb7d66ac85322e0a1b6cbd",
           "importNames": [
             {
               "form": "import",
@@ -11841,13 +12143,15 @@
             "src/handoff/store/handoff-store.ts",
             "src/handoff/queue/queue-store.ts",
             "src/console/approval-store.ts",
-            "src/handoff/api/resolve-handoff.ts"
+            "src/handoff/api/resolve-handoff.ts",
+            "src/handoff/integrity/hash.ts"
           ],
           "importsFiles": [
             "src/console/action-availability.ts",
             "src/console/approval-store.ts",
             "src/db/connection.ts",
             "src/handoff/api/resolve-handoff.ts",
+            "src/handoff/integrity/hash.ts",
             "src/handoff/queue/queue-store.ts",
             "src/handoff/store/handoff-store.ts",
             "src/lib/json-parse.ts",
@@ -11912,7 +12216,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "95f3f91096772619829be98dbe3f4b117fcddf36146533413f25465ccbed179b",
+          "hash": "5c6a317568953e820b8b71146976a94c4b72efe603af89cdb96e3790028aa3dd",
           "importNames": [
             {
               "form": "import",
@@ -12643,7 +12947,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "2c1039294e31e2f8fa2a6d86a1498b7daded066b6cd6c25635d9294a5b4de977",
+          "hash": "d4036374499f284a10741e3840d103a1ac7bf25c2d63e93137fb72beaebad317",
           "importNames": [
             {
               "form": "import",
@@ -12689,7 +12993,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "ef7bec49ada8dbbb68c5c1fbeb12529a86073b9759d1bb3fcabd204889bb8a2c",
+          "hash": "5bd64bdcfc177568a901dc8178558fae1edc0be6540c9e95adcb4bb1a94e6d26",
           "importNames": [
             {
               "form": "import",
@@ -12812,7 +13116,7 @@
           "testFramework": "vitest"
         },
         {
-          "hash": "a3df2eeacf250020f5fe7fb4fabe0d9b6c24319423f7988c93b564af59bde3c6",
+          "hash": "6103f651bfbc2760978e4abe86ecfdad3709909069f7e726ccd7dae620827330",
           "importNames": [
             {
               "form": "import",
@@ -13408,6 +13712,56 @@
           "testFramework": "vitest"
         },
         {
+          "hash": "c59e8fe2fa5a274099c4231c2b6859d8b86606742f26b78155740f8d8ff50319",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "afterEach"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "src/db/connection.ts",
+            "src/types/roles.ts",
+            "src/runtime/tool-profiles.ts",
+            "src/types/statuses.ts",
+            "src/handoff/bridge/execution-to-handoff.ts",
+            "src/commands/packet.ts"
+          ],
+          "importsFiles": [
+            "src/commands/packet.ts",
+            "src/db/connection.ts",
+            "src/handoff/bridge/execution-to-handoff.ts",
+            "src/runtime/tool-profiles.ts",
+            "src/types/roles.ts",
+            "src/types/statuses.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "test/types/role-registry.test.ts",
+          "testFramework": "vitest"
+        },
+        {
           "hash": "f90158f8caf681577fb337e6c27c1458154b4b3532dd8b93ac131618f5536ba4",
           "importNames": [
             {
@@ -13460,6 +13814,81 @@
             }
           ],
           "path": "test/verify.test.ts",
+          "testFramework": "vitest"
+        },
+        {
+          "hash": "312aab5abce3ac1e06298d4911f4d4d6c0498a7562a2a958f7e1a74846b33b29",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "describe"
+                },
+                {
+                  "name": "it"
+                },
+                {
+                  "name": "expect"
+                },
+                {
+                  "name": "beforeEach"
+                },
+                {
+                  "name": "afterEach"
+                }
+              ],
+              "purl": "pkg:npm/vitest",
+              "specifier": "vitest",
+              "typeOnly": false
+            },
+            {
+              "form": "import",
+              "line": 6,
+              "names": [
+                {
+                  "name": "default"
+                }
+              ],
+              "purl": "pkg:npm/better-sqlite3",
+              "specifier": "better-sqlite3",
+              "typeOnly": false
+            }
+          ],
+          "importOrder": [
+            "src/db/connection.ts",
+            "src/db/migrate-all.ts",
+            "src/hooks/engine.ts",
+            "src/commands/init.ts",
+            "src/commands/feature.ts",
+            "src/commands/packet.ts",
+            "src/commands/claim.ts",
+            "src/lib/conflicts.ts",
+            "src/types/roles.ts"
+          ],
+          "importsFiles": [
+            "src/commands/claim.ts",
+            "src/commands/feature.ts",
+            "src/commands/init.ts",
+            "src/commands/packet.ts",
+            "src/db/connection.ts",
+            "src/db/migrate-all.ts",
+            "src/hooks/engine.ts",
+            "src/lib/conflicts.ts",
+            "src/types/roles.ts"
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/better-sqlite3"
+            },
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/vitest"
+            }
+          ],
+          "path": "test/wave-y-roles-and-migrations.test.ts",
           "testFramework": "vitest"
         }
       ],
@@ -13539,22 +13968,6 @@
         },
         {
           "dir": "",
-          "job": "ci",
-          "programs": [
-            "npm"
-          ],
-          "step": "Audit root dependencies"
-        },
-        {
-          "dir": "",
-          "job": "ci",
-          "programs": [
-            "npm"
-          ],
-          "step": "Audit control-plane-monitor dependencies"
-        },
-        {
-          "dir": "",
           "job": "site",
           "programs": [
             "npm"
@@ -13563,7 +13976,23 @@
         },
         {
           "dir": "",
-          "job": "site",
+          "job": "audit",
+          "programs": [
+            "npm"
+          ],
+          "step": "Audit root dependencies"
+        },
+        {
+          "dir": "",
+          "job": "audit",
+          "programs": [
+            "npm"
+          ],
+          "step": "Audit control-plane-monitor dependencies"
+        },
+        {
+          "dir": "",
+          "job": "audit",
           "programs": [
             "npm"
           ],
@@ -13637,6 +14066,35 @@
         },
         {
           "basis": "declared",
+          "name": "audit",
+          "runsOn": [
+            {
+              "labels": [
+                "ubuntu-latest"
+              ],
+              "platform": {
+                "cpu": "x64",
+                "libc": "glibc",
+                "os": "linux"
+              }
+            }
+          ],
+          "setup": [
+            {
+              "ranges": [
+                {
+                  "from": "22",
+                  "range": ">=22.0.0 <23.0.0-0"
+                }
+              ],
+              "step": "1",
+              "uses": "actions/setup-node",
+              "version": "22"
+            }
+          ]
+        },
+        {
+          "basis": "declared",
           "name": "codecov",
           "runsOn": [
             {
@@ -13679,12 +14137,12 @@
         {
           "boundary": "src",
           "depth": 0,
-          "files": 227
+          "files": 229
         },
         {
           "boundary": "test",
           "depth": 0,
-          "files": 83
+          "files": 86
         }
       ],
       "readers": [],
@@ -13795,6 +14253,13 @@
           "job": "ci",
           "matched": true,
           "path": "test/fuzz/",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "ci",
+          "matched": true,
+          "path": "test/gg6-multi-claude-hardening.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
         },
@@ -14084,9 +14549,16 @@
           "path": "test/verify.test.ts",
           "runKind": "executes",
           "via": "vitest vitest.config.ts"
+        },
+        {
+          "job": "ci",
+          "matched": true,
+          "path": "test/wave-y-roles-and-migrations.test.ts",
+          "runKind": "executes",
+          "via": "vitest vitest.config.ts"
         }
       ],
-      "runsCount": 54,
+      "runsCount": 56,
       "secrets": [],
       "sends": {
         "deploysPages": false,
@@ -14103,7 +14575,7 @@
         {
           "config": "vitest.config.ts",
           "coverage": true,
-          "files": 80,
+          "files": 83,
           "job": "ci",
           "junit": true,
           "runner": "vitest",
@@ -14377,7 +14849,7 @@
         {
           "boundary": "src",
           "depth": 0,
-          "files": 149
+          "files": 151
         }
       ],
       "readers": [],
@@ -14432,7 +14904,7 @@
             "file": "src/commands/init.ts",
             "from": "bin/multi-claude.ts"
           },
-          "files": 226
+          "files": 228
         }
       ],
       "readers": [],
@@ -14486,8 +14958,8 @@
   ],
   "engine": "1.28.0",
   "generatedFrom": {
-    "commit": "d696e7ce3840cdd5dfee5ca8a41113f288909dcd",
-    "tracked": 496
+    "commit": "a22f135be33c1fcbb3c9a15ebfe473adac2f5195",
+    "tracked": 502
   },
   "landings": [
     {
@@ -14558,6 +15030,12 @@
     {
       "readers": [
         {
+          "by": "test/commands/auto-orchestrator.test.ts",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
           "by": "test/monitor-ui-a11y.test.ts",
           "call": "readFileSync",
           "confidence": "ast",
@@ -14569,6 +15047,11 @@
     },
     {
       "readers": [
+        {
+          "by": "bin/multi-claude.ts",
+          "call": "existsSync",
+          "confidence": "ast"
+        },
         {
           "by": "bin/multi-claude.ts",
           "call": "readFileSync",
@@ -15124,6 +15607,6 @@
   "packagesPublished": [],
   "submodules": [],
   "symlinks": [],
-  "testFiles": 85,
+  "testFiles": 88,
   "unassigned": []
 }

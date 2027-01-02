@@ -6,6 +6,7 @@ import { generateId, nowISO } from '../lib/ids.js';
 import { isPacketTerminal } from '../lib/transitions.js';
 import { checkRoleConflict } from '../lib/conflicts.js';
 import { emitHookEvent } from '../hooks/engine.js';
+import { resolveTransitionActorType } from '../types/roles.js';
 import type { McfResult, PacketStatus } from '../types/common.js';
 
 const LEASE_HOURS = 2;
@@ -135,11 +136,13 @@ export function runClaim(
       // 8. Update packet status
       db.prepare(`UPDATE packets SET status = 'claimed', updated_at = ? WHERE packet_id = ?`).run(now, packetId);
 
-      // 9. Log transition
+      // 9. Log transition (map unified packet role to valid state_transition_log actor_type)
+      const actorType = resolveTransitionActorType(packet.role);
+      const transitionMeta = actorType !== packet.role ? JSON.stringify({ role: packet.role }) : null;
       db.prepare(`
-        INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
-        VALUES (?, 'packet', ?, 'ready', 'claimed', ?, ?, 'claim granted', ?)
-      `).run(generateId('tr'), packetId, packet.role, worker, now);
+        INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, metadata, created_at)
+        VALUES (?, 'packet', ?, 'ready', 'claimed', ?, ?, 'claim granted', ?, ?)
+      `).run(generateId('tr'), packetId, actorType, worker, transitionMeta, now);
 
       // Load verification steps from profile
       const profile = db.prepare(`
