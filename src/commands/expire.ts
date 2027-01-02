@@ -53,30 +53,32 @@ export function runExpire(dbPath: string, dryRun = false): McfResult<ExpireResul
 
     const results: ExpireResult['expired_claims'] = [];
 
-    // Process each expired claim in its own transaction for atomicity
-    for (const claim of expired) {
-      db.transaction(() => {
-        // Release claim
-        db.prepare(`
-          UPDATE claims SET is_active = 0, released_at = ?, release_reason = 'expired'
-          WHERE claim_id = ?
-        `).run(now, claim.claim_id);
+    // Prepare statements once and batch all expired claims into a single WAL transaction.
+    const releaseClaimStmt = db.prepare(`
+      UPDATE claims SET is_active = 0, released_at = ?, release_reason = 'expired'
+      WHERE claim_id = ?
+    `);
+    const endAttemptStmt = db.prepare(`
+      UPDATE packet_attempts SET ended_at = ?, end_reason = 'expired'
+      WHERE attempt_id = ?
+    `);
+    const resetPacketStmt = db.prepare(
+      `UPDATE packets SET status = 'ready', updated_at = ? WHERE packet_id = ?`,
+    );
+    const logTransitionStmt = db.prepare(`
+      INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
+      VALUES (?, 'packet', ?, ?, 'ready', 'system', 'lease_expiry', 'lease expired without renewal', ?)
+    `);
 
-        // End attempt
-        db.prepare(`
-          UPDATE packet_attempts SET ended_at = ?, end_reason = 'expired'
-          WHERE attempt_id = ?
-        `).run(now, claim.attempt_id);
+    db.transaction(() => {
+      for (const claim of expired) {
+        releaseClaimStmt.run(now, claim.claim_id);
+        endAttemptStmt.run(now, claim.attempt_id);
 
         // Return packet to ready (only if currently claimed or in_progress)
         if (claim.actual_state === 'claimed' || claim.actual_state === 'in_progress') {
-          db.prepare(`UPDATE packets SET status = 'ready', updated_at = ? WHERE packet_id = ?`).run(now, claim.packet_id);
-
-          // Log with ACTUAL prior state
-          db.prepare(`
-            INSERT INTO state_transition_log (transition_id, entity_type, entity_id, from_state, to_state, actor_type, actor_id, reason, created_at)
-            VALUES (?, 'packet', ?, ?, 'ready', 'system', 'lease_expiry', 'lease expired without renewal', ?)
-          `).run(generateId('tr'), claim.packet_id, claim.actual_state, now);
+          resetPacketStmt.run(now, claim.packet_id);
+          logTransitionStmt.run(generateId('tr'), claim.packet_id, claim.actual_state, now);
         }
 
         results.push({
@@ -85,8 +87,8 @@ export function runExpire(dbPath: string, dryRun = false): McfResult<ExpireResul
           from_state: claim.actual_state,
           claimed_by: claim.claimed_by,
         });
-      })();
-    }
+      }
+    })();
 
     return {
       ok: true,

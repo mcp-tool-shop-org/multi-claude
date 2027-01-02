@@ -22,7 +22,12 @@ import type { RoutingStore } from '../routing/routing-store.js';
 import type { SupervisorStore } from '../supervisor/supervisor-store.js';
 import type { QueueStore } from '../queue/queue-store.js';
 import type { InterventionStore } from '../intervention/intervention-store.js';
-import { computeLaneState, detectStarvation } from '../flow/flow-actions.js';
+import type { Intervention } from '../intervention/types.js';
+import {
+  computeLaneStateFromPrecomputed,
+  detectStarvationFromPrecomputed,
+  loadPrecomputedFlowState,
+} from '../flow/flow-actions.js';
 import { deriveHealthSnapshot } from '../intervention/intervention-actions.js';
 import type { PolicyStore } from './policy-store.js';
 import type {
@@ -454,8 +459,19 @@ export function simulatePolicy(
 
   const lanesToCheck = opts?.lane ? [opts.lane] : ALL_LANES;
 
+  // Bulk-load flow state and active interventions once instead of rescanning
+  // SQLite claims, routes, and queue items on every lane iteration (fd8522d6).
+  const flowState = loadPrecomputedFlowState(flowStore, routingStore, supervisorStore, queueStore);
+  const activeInterventions = interventionStore.listInterventions({ activeOnly: true });
+  const interventionByLane = new Map<RoutingLane, Intervention>();
+  for (const iv of activeInterventions) {
+    if (!interventionByLane.has(iv.lane)) {
+      interventionByLane.set(iv.lane, iv);
+    }
+  }
+
   for (const lane of lanesToCheck) {
-    const laneState = computeLaneState(flowStore, routingStore, supervisorStore, lane);
+    const laneState = computeLaneStateFromPrecomputed(flowState, lane);
 
     // Cap change impact
     const oldCap = current.content.laneCaps[lane];
@@ -483,17 +499,19 @@ export function simulatePolicy(
     const oldStarv = current.content.starvationThresholdMs[lane];
     const newStarv = candidateContent.starvationThresholdMs[lane];
     if (oldStarv !== newStarv) {
-      const starved = detectStarvation(queueStore, routingStore, supervisorStore, newStarv)
-        .filter(s => s.lane === lane);
+      const starved = detectStarvationFromPrecomputed(flowState, newStarv, lane);
       if (starved.length > 0) {
         impact.push(`${lane}: ${starved.length} items would become starved under new threshold`);
       }
     }
 
-    // Health impact
+    // Health impact (reuse precomputed lane state, starvation count, and active intervention)
+    const starvedCount = detectStarvationFromPrecomputed(flowState, 0, lane).length;
+    const activeIntervention = interventionByLane.get(lane) ?? null;
     const snapshot = deriveHealthSnapshot(
       flowStore, routingStore, supervisorStore, queueStore, interventionStore, lane,
       candidateContent.breachThresholds,
+      { laneState, starvedCount, activeIntervention },
     );
     if (snapshot.healthState !== 'healthy') {
       impact.push(`${lane}: health would be '${snapshot.healthState}' under candidate policy`);

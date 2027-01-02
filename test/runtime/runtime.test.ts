@@ -486,4 +486,51 @@ describe('SDK Worker Tool Permission Guard', () => {
       cleanupDirs();
     }
   });
+
+  it('4f97ee3f: enforces allowedVerificationCommands across all read-only Bash roles (core and Role-OS specialists)', () => {
+    setupDirs();
+    try {
+      const readOnlyBashRoles = [
+        'verifier',
+        'verifier-checklist',
+        'verifier-analysis',
+        'reviewer',
+        'sweep',
+        'Critic Reviewer',
+      ];
+      for (const role of readOnlyBashRoles) {
+        const ctx = {
+          role,
+          worktreePath: worktreeDir,
+          outputDir,
+          allowedTools: getToolProfile(role),
+          allowedVerificationCommands: ['npm run typecheck', 'npm test'],
+        };
+        expect(
+          evaluateToolPermission(ctx, 'Bash', { command: 'npm run typecheck' }).allow,
+          `Expected allowlisted command permitted for read-only role ${role}`,
+        ).toBe(true);
+        const denied = evaluateToolPermission(ctx, 'Bash', { command: 'git status' });
+        expect(
+          denied.allow,
+          `Expected non-allowlisted command blocked for read-only role ${role}`,
+        ).toBe(false);
+        if (!denied.allow) {
+          expect(denied.reason).toContain('may only run declared verification commands');
+        }
+      }
+
+      // Read-write builder role is not restricted to allowedVerificationCommands
+      const builderCtx = {
+        role: 'builder',
+        worktreePath: worktreeDir,
+        outputDir,
+        allowedTools: getToolProfile('builder'),
+        allowedVerificationCommands: ['npm run typecheck'],
+      };
+      expect(evaluateToolPermission(builderCtx, 'Bash', { command: 'git status' }).allow).toBe(true);
+    } finally {
+      cleanupDirs();
+    }
+  });
 });

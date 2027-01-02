@@ -429,12 +429,21 @@ export function resolveNextItem(
     activeOnly: true,
   });
 
+  // Load all active/deferred claims once (ORDER BY claimed_at DESC) instead of
+  // running an N+1 SQLite query per active queue item (3fe6245d).
+  const activeOrDeferredByItem = new Map<string, SupervisorClaim>();
+  for (const claim of supervisorStore.listClaims({ activeOnly: true })) {
+    if (!activeOrDeferredByItem.has(claim.queueItemId)) {
+      activeOrDeferredByItem.set(claim.queueItemId, claim);
+    }
+  }
+
   for (const item of items) {
     // Skip stale items
     if (item.status === 'stale') continue;
 
     // Check claim state
-    const claim = supervisorStore.getActiveOrDeferredClaim(item.queueItemId);
+    const claim = activeOrDeferredByItem.get(item.queueItemId) ?? null;
 
     if (!claim) {
       // Unclaimed — this is our next item
